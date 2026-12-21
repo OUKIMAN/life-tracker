@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0a14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Life Tracker">
+<title>Life Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="top"><span>Life Tracker <em id="testTag" hidden>Test copy</em></span><button id="sync" aria-live="polite"><i></i><span id="syncT">Opening</span></button></div>
+
+  <form class="card" id="connect" hidden>
+    <h1>Connect your Sheet</h1>
+    <p>Paste the connection code once on each device. It stays on this device.</p>
+    <input id="code" type="password" aria-label="Connection code" placeholder="Connection code" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="go" id="connectBtn">Connect</button>
+    <p id="connectErr" role="alert"></p>
+  </form>
+
+  <div id="app" hidden>
+    <header class="head"><div><h1 id="hello"></h1><p id="moti"></p></div><div class="pct"><b id="pct"></b><span>today</span></div></header>
+
+    <section class="card" id="today">
+      <div class="lbl"><span data-ic="calendar-check">Session</span><span class="seg" id="seg"></span></div>
+      <div class="sug"><h2 id="sugT"></h2><p id="sugW"></p></div>
+      <button class="go" id="goBtn"></button>
+      <div class="types" id="types"></div>
+      <button class="link" id="moreBtn">Add another session</button>
+      <div class="note" id="undoRow"><span id="undoT"></span><button id="undoBtn" data-ic="undo-2">Undo</button></div>
+    </section>
+
+    <section class="card" id="gym">
+      <div class="lbl"><span data-ic="dumbbell">Gym this week</span><span class="chip" id="chip"></span></div>
+      <div class="hero"><div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><circle class="bg" cx="48" cy="48" r="40"/><circle id="arc" cx="48" cy="48" r="40"/></svg><div id="cnt"></div></div>
+      <div class="streak"><span data-ic="flame"></span><b id="stNow"></b><span id="stTxt"></span></div></div>
+      <div class="strip" id="strip"></div>
+    </section>
+
+    <label class="card well"><span data-ic="salad"><b>Ate clean today</b></span><input type="checkbox" class="chk" id="well"></label>
+
+    <section class="card" id="top3">
+      <div class="lbl"><span data-ic="list-todo">Top priorities</span><span id="topN"></span></div>
+      <div id="topRows"></div>
+    </section>
+
+    <section class="card" id="year">
+      <div class="lbl"><span data-ic="calendar-days">Gym year</span><span id="yearN"></span></div>
+      <div class="scroll" id="scroll"><div class="months" id="months" aria-hidden="true"></div><div class="map" id="map" role="group" aria-label="One square per day"></div></div>
+      <div class="legend" id="legend"></div>
+      <div class="note" id="dayInfo"><span id="dayT"></span><span id="dayB"></span></div>
+      <div class="stats"><div><b id="sCur"></b><span>current streak</span></div><div><b id="sBest"></b><span>best streak</span></div></div>
+    </section>
+  </div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
