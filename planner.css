@@ -299,3 +299,4 @@ h1{font-size:20px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
 .tag{font-size:11px;font-weight:600;color:#1b0b2e;background:#fbbf24;border-radius:99px;padding:2px 8px}[hidden]{display:none!important}
 .gdays .pill{min-width:0;white-space:nowrap}@media(max-width:700px){.gdays{flex-wrap:wrap}.gdays .pill{flex:1 0 22%;padding:0 4px;font-size:12px}}
 #c-money .big2,#c-money .row2 b{white-space:nowrap}
+#c-money .row2{display:flex;justify-content:space-between;gap:12px}#c-money .row2>:last-child{flex:none}
