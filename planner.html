@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0a14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Life Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="planner.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="vnav" aria-label="Views"><a href="./">Quick view</a><a href="planner.html" aria-current="page">Full planner</a></nav>
+  <header class="top">
+    <div class="brand"><div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg></div><div><h1>Life Tracker</h1><div class="sub"><span class="tag" id="testTag" hidden>Test copy</span></div></div></div>
+    <div class="today-date"><span id="topDate"></span><span class="sync" id="sync">Loading your sheet…</span></div>
+  </header>
+  <div class="bar2">
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="life" aria-selected="true"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Life</button>
+      <button class="tab" role="tab" data-tab="today" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>Plan</button>
+      <button class="tab" role="tab" data-tab="week" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Week</button>
+      <button class="tab" role="tab" data-tab="y2027" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>2027</button>
+    </nav>
+    <div class="tools">
+      <button class="btn sm" id="exportBtn">Backup</button>
+      <button class="btn sm" id="importBtn">Import</button>
+    </div>
+  </div>
+
+  <section class="view on" id="v-life">
+    <div class="grid">
+      <div class="card s12 hero" id="c-hero"></div>
+      <div class="card s12" id="c-gym"></div><div class="card s12 ltcard" id="c-lt"></div>
+      <div class="card s7" id="c-money"></div>
+      <div class="card s5" id="c-habits"></div><div class="card s12" id="c-rit"></div>
+      <div class="card s3" id="c-water"></div>
+      <div class="card s5" id="c-food"></div>
+      <div class="card s4" id="c-sleep"></div>
+      <div class="card s12 learn" id="c-learn"></div>
+      <div class="card s4" id="c-read"></div>
+      <div class="card s4" id="c-check"></div>
+      <div class="card s4" id="c-line"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-today">
+    <div class="grid">
+      <div class="card s4 datecard" id="c-date"></div>
+      <div class="card s5" id="c-dump"><div class="lbl">Clear your head <span class="dim" id="dumpSaved"></span></div><textarea class="dump" id="dump" placeholder="Everything on your mind. It saves as you type."></textarea></div>
+      <div class="card s3" id="c-top"></div>
+      <div class="card s7" id="c-plan"></div>
+      <div class="card s5" id="c-focus"></div>
+      <div class="card s12" id="c-todo"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-week">
+    <div class="grid">
+      <div class="card s12">
+        <div class="weekhead">
+          <div class="row"><button class="btn icon" id="wPrev" aria-label="Previous week">‹</button><h2 id="wTitle"></h2><button class="btn icon" id="wNext" aria-label="Next week">›</button></div>
+          <div class="row"><button class="btn sm" id="wToday">This week</button><button class="btn sm pri" id="wAdd">+ Add block</button></div>
+        </div>
+        <div class="cal" id="cal"></div>
+      </div>
+      <div class="card s12">
+        <div class="lbl">Week in numbers</div>
+        <div class="stats" id="wStats"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-y2027">
+    <div class="grid">
+      <div class="card s5"><div class="lbl">Life areas <b id="areaAvg"></b></div><div class="areas" id="areas"></div></div>
+      <div class="card s7"><div class="lbl">Balance wheel</div><svg class="radar" id="radar" viewBox="0 0 400 400" role="img" aria-label="Radar chart of life area scores"></svg></div>
+      <div class="card s12"><div class="spread lbl"><span>2027 · habits completed per day</span><span class="legend">Less <i class="sq"></i><i class="sq l1"></i><i class="sq l2"></i><i class="sq l3"></i><i class="sq l4"></i> More</span></div><div class="heat" id="heat"></div><div class="mut" id="heatInfo" style="font-size:13px">Hover or tap a square to see the day.</div></div>
+      <div class="card s12" id="c-goals"></div>
+    </div>
+  </section>
+  <p class="foot">Saved in your Sheet. Log workouts (today or a past day), protein meals and weight right here. </p>
+</div>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" accept="application/json,.json" hidden>
+<script type="module" src="planner.js"></script>
+</body>
+</html>

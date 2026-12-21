@@ -1,21 +1,18 @@
 import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, suggest, motivation } from './logic.js';
 import { ICONS } from './icons.js';
+import { api, read, write, Q, queue, take, settle, bare } from './net.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
-const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const put = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
 
 /* ---------- saved on this device ----------
  * lt.conf   connection code         lt.snap   last copy of the Sheet
  * lt.last   what Undo takes back    lt.q.*    changes not confirmed by the Sheet yet, one key each,
  *                                             so two open tabs can never overwrite each other's */
-const Q = 'lt.q.';
 let conf = read('lt.conf'), snap = read('lt.snap');
 let sel = '', more = false, picked = '', confirmDel = '', shown = null, seq = 0;
-const queue = () => Object.keys(localStorage).filter(k => k.startsWith(Q)).sort().map(read).filter(Boolean);
 const today = () => keyOf(new Date());
 const view = () => applyOps(snap, queue());
 
@@ -50,52 +47,45 @@ function unlog(s) {
 const when = k => k === today() ? 'today' : k === addDays(today(), -1) ? 'yesterday' : nice(k);
 
 /* ---------- sync ---------- */
-let running = false, again = false, fails = 0, timer = 0, state = 'busy';
+let running = false, again = false, fails = 0, timer = 0, state = 'busy', flight = null, awake = Date.now();
 function status(s) {
   state = s; const n = queue().length;
   $('sync').className = { ok: '', busy: 'busy', off: 'off', bad: 'bad' }[s];
   $('syncT').textContent = s === 'bad' ? 'Code not accepted. Reconnect' : s === 'off' ? (n ? `${n} waiting to send` : 'Offline copy') : s === 'busy' ? (n ? 'Saving' : 'Checking') : 'Up to date';
 }
-async function call(c, body) {
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 45000);
-  try {
-    const r = await fetch(`https://script.google.com/macros/s/${c.id}/exec`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: c.key, ...body }), signal: stop.signal, credentials: 'omit' });
-    return await r.json();
-  } finally { clearTimeout(t); }
-}
 /** Only one tab talks to the Sheet at a time. */
 async function sync() {
   if (!conf || !snap) return;
-  if (running) { again = true; return; }
+  if (running) {   // a mere check gives way to a change; a stuck request gives way after a few seconds
+    again = true;
+    if (flight && ((flight.check && queue().length) || Date.now() - flight.at > 8000)) { flight.yielded = true; flight.ctrl.abort(); }
+    return;
+  }
   running = true; again = false; clearTimeout(timer);
   try {
     if (navigator.locks) await navigator.locks.request('lt-sync', { ifAvailable: true }, async l => { if (l) await exchange(); else again = true; });
     else await exchange();
     fails = 0;
-  } catch { fails++; status('off'); }
+  } catch { if (flight?.yielded) again = true; else { fails++; status('off'); } }
+  flight = null;
   running = false;
   if (state === 'bad') return;
-  if (again && !fails) timer = setTimeout(sync, 400);
+  if (again && !fails) timer = setTimeout(sync, 150);
   else if (fails) timer = setTimeout(sync, Math.min(60000, 2000 * 2 ** Math.min(fails, 5)));   // never gives up
-  else if (document.visibilityState === 'visible') timer = setTimeout(sync, 30000);
+  else if (document.visibilityState === 'visible') timer = setTimeout(sync, Date.now() - awake < 180000 ? 10000 : 30000);
 }
+let took = '';
 async function exchange() {
   status('busy');
-  const ops = queue().slice(0, 100);
-  for (const o of ops) if (!o.tried) { o.tried = 1; write(Q + o.id, o); }
-  const r = await call(conf, ops.length ? { action: 'sync', ops: ops.map(({ tried, ...o }) => o) } : { action: 'load' });
+  const ops = take(), t0 = Date.now(), ctrl = new AbortController();
+  flight = { check: !ops.length, at: t0, ctrl };
+  const r = await api(conf, ops.length ? { action: 'sync', ops: bare(ops) } : { action: 'load' }, ops.length ? 25000 : 12000, ctrl);
+  took = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.error === 'key') { status('bad'); return; }
   if (!r.ok) throw new Error(r.error);
   const { results = [], ...fresh } = r;
   if (!snap || fresh.now >= snap.now) { snap = fresh; write('lt.snap', snap); }
-  for (const x of results) {
-    const op = ops.find(o => o.id === x.id);
-    if (!op) continue;
-    if (x.st === 'bad') { write('lt.bad.' + op.id, op); toast('One change could not be saved: ' + x.why); }
-    const l = read('lt.last');
-    if (x.st === 'dup' && l && l.ts === op.ts) write('lt.last', { ...l, ts: x.ts });
-    localStorage.removeItem(Q + op.id);
-  }
+  for (const why of settle(ops, results)) toast('One change could not be saved: ' + why);
   if (queue().length) again = true;
   render(); status(again ? 'busy' : 'ok');
 }
@@ -113,6 +103,8 @@ function render() {
   $('testTag').hidden = !v.test;
   $('hello').textContent = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
+
+  const pw = +localStorage.getItem('lt.pwait') || 0; $('toPlan').textContent = 'Full planner' + (pw ? ` · ${pw} unsent` : '');
 
   // today
   const y = addDays(T, -1), k = sel || T, had = days[k] || [], s = suggest(v.sessions, T), isT = k === T;
@@ -175,7 +167,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.id === 'undoBtn') { const l = read('lt.last'); if (l) unlog(l); }
   else if (b.id === 'moreBtn') { more = true; render(); }
-  else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else sync(); }
+  else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }
   else if (d.t) log(d.t);
   else if (d.day) { sel = d.day === today() ? '' : d.day; more = false; render(); if (b.closest('#strip')) $('today').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   else if (d.d) { picked = d.d; confirmDel = ''; render(); }
@@ -209,7 +201,7 @@ $('connect').addEventListener('submit', async e => {
   btn.disabled = true; btn.textContent = 'Connecting'; err.textContent = '';
   const c = { id: m[1], key: m[2] };
   try {
-    const r = await call(c, { action: 'load' });
+    const r = await api(c, { action: 'load' });
     if (!r.ok) err.textContent = r.error === 'key' ? 'That code was not accepted.' : 'The Sheet did not answer. Try again.';
     else { conf = c; write('lt.conf', c); snap = r; write('lt.snap', r); $('code').value = ''; status('ok'); navigator.storage?.persist?.(); render(); sync(); }
   } catch { err.textContent = 'Could not reach your Sheet. Check the connection and try again.'; }
@@ -222,7 +214,7 @@ addEventListener('storage', e => {   // another tab changed something
   if (e.key === 'lt.conf') conf = read('lt.conf');
   render(); if (e.key?.startsWith(Q) && e.newValue) sync();
 });
-const wake = () => { fails = 0; render(); sync(); };
+const wake = () => { fails = 0; awake = Date.now(); render(); sync(); };
 addEventListener('online', wake); addEventListener('focus', wake); addEventListener('offline', () => status('off'));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else clearTimeout(timer); });
 let dayShown = today(); setInterval(() => { if (dayShown !== today()) { dayShown = today(); sel = ''; picked = ''; render(); sync(); } }, 15000);
