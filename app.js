@@ -1,6 +1,6 @@
 import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, suggest, motivation } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, Q, queue, take, settle, bare } from './net.js';
+import { api, read, write, Q, queue, take, settle, bare, autoUpdate } from './net.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -222,4 +222,4 @@ let dayShown = today(); setInterval(() => { if (dayShown !== today()) { dayShown
 document.querySelectorAll('[data-ic]').forEach(el => { if (el.dataset.ic) el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)); });
 $('legend').innerHTML = TYPES.map(t => `<span><i class="${t}"></i>${t}</span>`).join('');
 render(); sync();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+autoUpdate();

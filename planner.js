@@ -1,5 +1,5 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
-import { api, read, write, take, settle, bare } from './net.js';
+import { api, read, write, take, settle, bare, autoUpdate } from './net.js';
 import { diff, apply } from './merge.js';
 const LS='lt.plan',LT='lt.timer';
 const SHK='lt.plan.sheet';
@@ -391,4 +391,4 @@ renderAll();go(location.hash.slice(1)||'life',false);
 addEventListener('storage',e=>{if(e.key===LS){const o=read(LS);if(!o||!o.days)return;for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])if(!changes(k)){const v=k==='settings'?o.settings:o.days[k.slice(2)];S.base[k]=(o.base||{})[k];setObj(k,v)}safeRender()}});
 for(const k of ['settings',...Object.keys(S.days).map(x=>'d-'+x)])if(changes(k))dirty.add(k);
 if(conf){setSync('loading');flush();q10pump();refreshSheet()}
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+autoUpdate();

@@ -12,6 +12,17 @@ if (typeof document !== 'undefined') {
 }
 const lifted = async () => { while (down && Date.now() - down < 3000) await new Promise(r => setTimeout(r, 30)); };
 
+/** Keeps the app current: looks for a release at every open and return, then reloads once nobody is typing or tapping. Changes are on the device already, so nothing is lost. */
+export function autoUpdate() {
+  if (!('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker, had = !!sw.controller; let reg, asked = Date.now(), due = false;
+  const swap = () => { if (!due) return; const a = document.activeElement; if (down || document.querySelector('#modal.open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && document.visibilityState === 'visible')) return void setTimeout(swap, 500); due = false; location.reload(); };
+  sw.addEventListener('controllerchange', () => { if (had) { due = true; swap(); } });
+  sw.register('sw.js', { updateViaCache: 'none' }).then(r => { reg = r; }).catch(() => {});
+  const look = () => { if (reg && document.visibilityState === 'visible' && Date.now() - asked > 20000) { asked = Date.now(); reg.update().catch(() => {}); } };
+  addEventListener('focus', look); document.addEventListener('visibilitychange', look); setInterval(look, 600000);
+}
+
 /** One request. Every change carries its own id, so giving up and sending again is always safe. */
 export async function api(conf, body, ms = 25000, ctrl = new AbortController()) {
   const t = setTimeout(() => ctrl.abort(), ms);
