@@ -74,12 +74,14 @@ function applyRemote(rows){let changed=false;
   saveLocal();if(changed)safeRender()}
 function safeRender(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='range'){pendingRender=true;return}renderAll()}
 document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){pendingRender=false;renderAll()}},50)});
-function setSheet(sh,cached){if(!sh)return;$('testTag').hidden=!sh.test;const prev=SH;if(!sh.money&&prev&&prev.money)sh.money=prev.money;SH=sh;if(!cached){try{localStorage.setItem(SHK,JSON.stringify(sh))}catch(e){}celebrate(prev,sh)}gApply();const a=document.activeElement,typing=a&&a.closest&&a.closest('#c-habits form');
+// The app was pointed at another Sheet: what this device remembers of the old one must not win over the new one.
+function moved(sh){if(SH&&sh&&!!SH.test!==!!sh.test)for(const k in S.base)S.base[k]._t=0}
+function setSheet(sh,cached){if(!sh)return;moved(sh);$('testTag').hidden=!sh.test;const prev=SH;if(!sh.money&&prev&&prev.money)sh.money=prev.money;SH=sh;if(!cached){try{localStorage.setItem(SHK,JSON.stringify(sh))}catch(e){}celebrate(prev,sh)}gApply();const a=document.activeElement,typing=a&&a.closest&&a.closest('#c-habits form');
   if(!typing)rHabits();rHero();rLT();rMoney();rLearn();if(!(a&&a.closest&&a.closest('#c-gym,#c-food')&&/^(INPUT|SELECT)$/.test(a.tagName)))rGym();rRituals();rDate();rWeek();rHeat()}
 // A failed read is tried again soon, and at once when the connection returns.
 async function refreshSheet(){if(loading||keyBad)return;loading=true;lastRef=Date.now();
   try{const w=take();if(w.length){const r=await api2({action:'sync',ops:bare(w)});settle(w,r.results).forEach(m=>toast('One change could not be saved: '+m));const{results,...snap}=r;write('lt.snap',snap)}
-    const e0=epoch,r=await api2({action:'plan.load'},20000);fresh=true;applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true);flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
+    const e0=epoch,r=await api2({action:'plan.load'},20000);fresh=true;moved(r.sheet);applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true);flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
   catch(e){lastRef=Date.now()-38000;setSync(false)}finally{loading=false}}
 let lastRef=0;
 const awake=()=>{q10try=0;saveFails=0;flush();q10pump();if(Date.now()-lastRef>5000)refreshSheet()};
