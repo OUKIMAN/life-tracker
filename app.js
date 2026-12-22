@@ -1,6 +1,7 @@
-import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, suggest, motivation } from './logic.js';
+import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, suggest, motivation, recap } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, Q, queue, take, settle, bare, autoUpdate } from './net.js';
+import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers } from './net.js';
+import { buzz, native, weekWin, saveText } from './ui.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -14,7 +15,8 @@ const put = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
 let conf = read('lt.conf'), snap = read('lt.snap');
 let sel = '', more = false, picked = '', confirmDel = '', shown = null, seq = 0;
 const today = () => keyOf(new Date());
-const view = () => applyOps(snap, queue());
+const view = () => applyOps(snap, [...asOps(planQueue()), ...queue()]);
+const unsent = () => queue().length + (+localStorage.getItem('lt.pwait') || 0);
 
 function add(op) {
   const at = Date.now();
@@ -29,6 +31,7 @@ function add(op) {
 /* ---------- actions ---------- */
 let lastTs = 0;
 function log(t) {
+  if (Date.now() - lastTs < 600) return;            // the second half of a double tap
   const k = sel || today();
   if ((byDay(view().sessions)[k] || []).includes(t)) { toast(`${t} is already logged for ${when(k)}.`); return; }
   const ts = lastTs = Math.max(Date.now(), lastTs + 1);
@@ -48,10 +51,10 @@ const when = k => k === today() ? 'today' : k === addDays(today(), -1) ? 'yester
 
 /* ---------- sync ---------- */
 let running = false, again = false, fails = 0, timer = 0, state = 'busy', flight = null, awake = Date.now();
-function status(s) {
-  state = s; const n = queue().length;
-  $('sync').className = { ok: '', busy: 'busy', off: 'off', bad: 'bad' }[s];
-  $('syncT').textContent = s === 'bad' ? 'Code not accepted. Reconnect' : s === 'off' ? (n ? `${n} waiting to send` : 'Offline copy') : s === 'busy' ? (n ? 'Saving' : 'Checking') : 'Up to date';
+let answered = 0;                                    // when the Sheet last replied: before that, "Saved" would be a guess
+function status(s = state) {
+  state = s; const n = unsent(), word = saveText(s === 'busy' && answered ? 'ok' : s, n);
+  $('sync').className = word === 'Saved' ? '' : word === 'Syncing' ? 'busy' : s; $('syncT').textContent = word + (s === 'bad' ? '. Reconnect' : '');
 }
 /** Only one tab talks to the Sheet at a time. */
 async function sync() {
@@ -63,8 +66,8 @@ async function sync() {
   }
   running = true; again = false; clearTimeout(timer);
   try {
-    if (navigator.locks) await navigator.locks.request('lt-sync', { ifAvailable: true }, async l => { if (l) await exchange(); else again = true; });
-    else await exchange();
+    if (navigator.locks) await navigator.locks.request('lt-sync', { ifAvailable: true }, async l => { if (l) await turn(); else again = true; });
+    else await turn();
     fails = 0;
   } catch { if (flight?.yielded) again = true; else { fails++; status('off'); } }
   flight = null;
@@ -75,6 +78,7 @@ async function sync() {
   else if (document.visibilityState === 'visible') timer = setTimeout(sync, Date.now() - awake < 180000 ? 10000 : 30000);
 }
 let took = '';
+const turn = async () => { await exchange(); if (state !== 'bad') { await leftovers(conf); if (state === 'ok') { render(); status(); } } };
 async function exchange() {
   status('busy');
   const ops = take(), t0 = Date.now(), ctrl = new AbortController();
@@ -83,6 +87,7 @@ async function exchange() {
   took = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.error === 'key') { status('bad'); return; }
   if (!r.ok) throw new Error(r.error);
+  answered = Date.now();
   const { results = [], ...fresh } = r;
   if (!snap || fresh.now >= snap.now) { snap = fresh; write('lt.snap', snap); }
   for (const why of settle(ops, results)) toast('One change could not be saved: ' + why);
@@ -92,7 +97,6 @@ async function exchange() {
 
 /* ---------- screen ---------- */
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
-function buzz() { try { navigator.vibrate?.(8); } catch {} }
 function pop(el) { if (!el) return; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 
 function render() {
@@ -101,22 +105,37 @@ function render() {
   const v = view(), T = today(), days = byDay(v.sessions), goal = v.goal, wk = monday(T);
   const weeks = weekCounts(v.sessions), done = weeks[wk] || 0, st = streaks(v.sessions, goal, T), h = new Date().getHours();
   $('testTag').hidden = !v.test;
-  $('hello').textContent = (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (v.name ? ', ' + v.name : '');
+  $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('hello').textContent = (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
 
-  const pw = +localStorage.getItem('lt.pwait') || 0; $('toPlan').textContent = 'Full planner' + (pw ? ` · ${pw} unsent` : '');
-
-  // today
+  // the plan
   const y = addDays(T, -1), k = sel || T, had = days[k] || [], s = suggest(v.sessions, T), isT = k === T;
+  $('planL').textContent = isT ? "Today's plan" : 'Another day';
   put($('seg'), [[T, 'Today'], [y, 'Yesterday'], ...(sel && sel !== y ? [[sel, nice(sel)]] : [])].map(([d, n]) => `<button data-day="${d}" class="${d === k ? 'on' : ''}" aria-pressed="${d === k}">${n}</button>`).join(''));
-  $('sugT').textContent = isT ? (s.kind === 'rest' ? 'Rest day' : s.kind === 'done' ? s.type + ' done' : s.type + ' day') : had.length ? had.join(' + ') : 'What did you train?';
-  $('sugW').textContent = isT ? s.why : had.length ? `Logged for ${when(k)}.` : `Adds a session to ${when(k)}.`;
-  const main = isT && s.kind === 'train' ? s.type : '', open = !had.length || more;
-  $('goBtn').hidden = !main; $('goBtn').textContent = 'Log ' + main; $('goBtn').dataset.t = main;
-  $('types').hidden = !open; $('moreBtn').hidden = open;
+  $('sugT').textContent = !isT ? (had.length ? had.join(' + ') : 'What did you train?') : s.kind === 'rest' ? 'Rest day' : s.kind === 'flex' ? 'Flexible day' : s.type + (s.type.includes('+') ? '' : ' day');
+  $('sugW').textContent = isT ? (s.kind === 'done' ? 'Done for today. Well trained.' : s.why) : had.length ? `Logged for ${when(k)}.` : `Adds a session to ${when(k)}.`;
+  const main = isT && s.kind === 'train' ? s.type : '', open = more || (!isT && !had.length), go = $('goBtn');   // the button keeps its place after logging, so nothing jumps under the finger
+  go.textContent = main ? 'Log ' + main : had.length ? had.join(' + ') + ' logged ✓' : 'Log a session'; go.className = 'go' + (main ? '' : had.length ? ' ok' : ' alt');
+  go.hidden = open && !main && !had.length; go.disabled = !!had.length; if (main) go.dataset.t = main; else delete go.dataset.t;
+  $('types').hidden = !open; $('moreBtn').textContent = open ? 'Show less' : had.length ? 'Add another session' : 'Something else'; $('moreBtn').hidden = (open && !more) || (!open && !main && !had.length);
   put($('types'), TYPES.filter(t => t !== main).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join(''));
   const l = read('lt.last'), canUndo = l && v.sessions.some(x => x[1] === l.t && Math.abs(x[2] - l.ts) < 5);
-  $('undoRow').hidden = !canUndo; if (canUndo) $('undoT').textContent = `Saved: ${l.t}, ${when(l.k)}`;
+  $('undoRow').hidden = !canUndo; if (canUndo) $('undoBtn').setAttribute('aria-label', `Undo ${l.t}, ${when(l.k)}`);
+
+  // last week, closed at the goal: a badge until it is put away
+  const lw = addDays(wk, -7), won = (weeks[lw] || 0) >= goal && localStorage.getItem('lt.closed') !== lw; $('closed').hidden = !won;
+  if (won) { $('closedN').textContent = st.current; $('closedT').textContent = st.current === 1 ? 'Streak started' : `${st.current}-week streak`; $('closedS').textContent = `Last week closed at ${weeks[lw]}\u00a0of\u00a0${goal}.`; }
+
+  // Sunday: the week at a glance
+  const sun = dow(T) === 6; $('recap').hidden = !sun;
+  if (sun) {
+    const c = recap(v, T), df = (a, b) => a > b ? [`${a - b} more than last week`, 'up'] : a < b ? [`${b - a} fewer than last week`, ''] : ['same as last week', ''];
+    const box = (n, of, name, [t, up]) => `<div><b>${n}${of}</b><span>${esc(name)}</span><i class="${up}">${t}</i></div>`;
+    put($('recapB'), box(c.n, `<small>/${goal}</small>`, 'sessions', df(c.n, c.before)) + (c.clean == null ? '' : box(c.clean, '<small>/7</small>', v.clean.label, df(c.clean, c.cleanBefore))) + box(c.streak, '', 'week streak', [c.streak ? 'at your goal' : 'starts at ' + goal, '']));
+    $('recapD').textContent = `${nice(wk).slice(4)} to ${nice(T).slice(4)}`;
+    $('recapS').textContent = (c.n >= goal ? 'Goal reached. ' : c.n + 1 === goal ? 'One session short, and today still counts. ' : 'New week tomorrow. ') + (c.todayOpen ? 'Today is not ticked yet, so your count can still go up.' : '');
+  }
 
   // week
   $('arc').style.strokeDashoffset = 251.33 * (1 - Math.min(done / goal, 1)); $('arc').style.opacity = done ? 1 : 0;
@@ -124,7 +143,7 @@ function render() {
   const df = done - (weeks[addDays(wk, -7)] || 0);
   $('chip').textContent = df > 0 ? `+${df} vs last week` : df < 0 ? `${-df} behind last week` : 'Same as last week'; $('chip').className = 'chip' + (df > 0 ? ' up' : '');
   const wks = n => n + (n === 1 ? ' week' : ' weeks');
-  $('stNow').textContent = wks(st.current); $('stTxt').textContent = st.current ? 'in a row at your goal' : `Reach ${goal} this week to start a streak`;
+  $('stNow').textContent = st.current ? `${st.current}-week streak` : 'No streak yet';
   put($('strip'), DOW.map((n, i) => { const d = addDays(wk, i), t = days[d] || []; return `<button class="d ${t.length ? 'on' : ''} ${d === T ? 'now' : ''}" data-day="${d}" ${d > T ? 'disabled' : ''} aria-label="${nice(d)}: ${t.join(' and ') || 'no session'}">${n}<b>${t.join('<br>')}</b></button>`; }).join(''));
 
   // ate clean, priorities
@@ -134,7 +153,7 @@ function render() {
   top.forEach((x, i) => { const r = $('topRows').children[i], [c, t] = r.children; r.classList.toggle('done', x.done); c.checked = x.done; if (document.activeElement !== t && t.value !== x.t) t.value = x.t; });
   const set = top.filter(x => x.t.trim()), ok = set.filter(x => x.done).length;
   $('topN').textContent = set.length ? `${ok} of ${set.length}` : '';
-  const trained = (days[T] || []).length > 0, rest = s.kind === 'rest';
+  const trained = (days[T] || []).length > 0, rest = s.kind === 'rest' || s.kind === 'flex';
   $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + (trained || rest ? 1 : 0)) / (2 + set.length) * 100) + '%';
 
   // year
@@ -146,7 +165,7 @@ function render() {
     cells += `<button tabindex="-1" class="q ${d > T ? 'off' : ''} ${t.length ? 'on ' + t[0] : ''} ${t[1] ? 'two b-' + t[1] : ''} ${d === T ? 'now' : ''} ${d === picked ? 'sel' : ''}" data-d="${d}" aria-label="${nice(d)}: ${t.join(' and ') || 'no session'}"></button>`;
   }
   const firstMap = !$('map')._h; put($('months'), months); put($('map'), cells);
-  if (firstMap) $('scroll').scrollLeft = 1e5;
+  if (firstMap) toEnd();
   $('yearN').textContent = n + (n === 1 ? ' day' : ' days') + ' trained';
   const pd = picked && picked <= T ? picked : T, pt = days[pd] || [];
   $('dayT').textContent = `${nice(pd)}: ${pt.join(' + ') || 'no session'}`;
@@ -154,19 +173,21 @@ function render() {
   $('sCur').textContent = wks(st.current); $('sBest').textContent = wks(st.best);
 
   // movement, only when something really changed
-  const nowS = { done, cur: st.current, T, clean: day.well };
-  if (shown && shown.T === T) {
-    if (nowS.done > shown.done) { pop($('cnt')); if (days[T]) pop($('strip').children[dow(T)]); }
-    if (nowS.cur > shown.cur) { pop($('stNow')); toast(`Goal reached. ${wks(st.current)} in a row.`); }
-  }
+  const nowS = { done, cur: st.current, wk };
+  if (shown && shown.wk === wk && done > shown.done) { pop($('cnt')); if (days[T]) pop($('strip').children[dow(T)]); if (nowS.cur > shown.cur) pop($('stNow')); weekWin(wk, shown.done, done, goal, st.current); }
   shown = nowS;
+  status();
 }
+const toEnd = () => { $('scroll').scrollLeft = 1e5; };
 
 /* ---------- taps ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (b.id === 'undoBtn') { const l = read('lt.last'); if (l) unlog(l); }
-  else if (b.id === 'moreBtn') { more = true; render(); }
+  else if (b.id === 'moreBtn') { more = !more; render(); }
+  else if (b.id === 'goBtn' && !d.t) { more = true; render(); }
+  else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
+  else if (b.id === 'fold') { const open = $('year').hidden; $('year').hidden = !open; b.setAttribute('aria-expanded', open); if (open) { toEnd(); $('year').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
   else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }
   else if (d.t) log(d.t);
   else if (d.day) { sel = d.day === today() ? '' : d.day; more = false; render(); if (b.closest('#strip')) $('today').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -214,12 +235,16 @@ addEventListener('storage', e => {   // another tab changed something
   if (e.key === 'lt.conf') conf = read('lt.conf');
   render(); if (e.key?.startsWith(Q) && e.newValue) sync();
 });
-const wake = () => { fails = 0; awake = Date.now(); render(); sync(); };
-addEventListener('online', wake); addEventListener('focus', wake); addEventListener('offline', () => status('off'));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else clearTimeout(timer); });
-let dayShown = today(); setInterval(() => { if (dayShown !== today()) { dayShown = today(); sel = ''; picked = ''; render(); sync(); } }, 15000);
+let dayShown = today(), left = 0;
+/** A new day, or back after a while: forget the picked day, so a tap never lands on the wrong date. */
+function settleDay() { if (dayShown !== today() || (left && Date.now() - left > 900000)) { dayShown = today(); sel = picked = confirmDel = ''; more = false; } left = 0; }
+const wake = () => { const again = Date.now() - awake < 700 && answered; if (answered && Date.now() - answered > 60000) answered = 0; fails = 0; awake = Date.now(); settleDay(); render(); if (!again) sync(); };   // coming back fires several events at once: one check is enough
+addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focus', wake); addEventListener('offline', () => status('off'));
+addEventListener('pageshow', e => { if (e.persisted) { snap = read('lt.snap') || snap; conf = read('lt.conf'); awake = 0; wake(); } });   // Safari brings back a frozen page: what it remembers may be old
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); clearTimeout(timer); } });
+setInterval(() => { if (dayShown !== today()) { settleDay(); render(); sync(); } }, 15000);
 
 document.querySelectorAll('[data-ic]').forEach(el => { if (el.dataset.ic) el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)); });
 $('legend').innerHTML = TYPES.map(t => `<span><i class="${t}"></i>${t}</span>`).join('');
-render(); sync();
+native(); render(); sync();
 autoUpdate();

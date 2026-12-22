@@ -15,11 +15,34 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
+<!--splash-->
+<link rel="apple-touch-startup-image" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1320x2868.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1290x2796.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1284x2778.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1260x2736.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1242x2688.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/828x1792.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1206x2622.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1179x2556.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1170x2532.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1125x2436.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1242x2208.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/750x1334.png">
+<!--/splash-->
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="native.css">
 </head>
 <body>
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <a href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/></svg><span>Today</span></a>
+  <a href="planner.html#life"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Life</span></a>
+  <a href="planner.html#today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span>Plan</span></a>
+  <a href="planner.html#week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Week</span></a>
+  <a href="planner.html#more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg><span>More</span></a>
+</nav>
+<div class="bar-top"></div>
 <main class="wrap">
-  <div class="top"><span>Life Tracker <em id="testTag" hidden>Test copy</em></span><button id="sync" aria-live="polite"><i></i><span id="syncT">Opening</span></button></div>
+  <div class="top"><span id="date"></span><em id="testTag" hidden>Test copy</em><button id="sync" aria-live="polite"><i></i><span id="syncT">Opening</span></button></div>
 
   <form class="card" id="connect" hidden>
     <h1>Connect your Sheet</h1>
@@ -30,33 +53,44 @@
   </form>
 
   <div id="app" hidden>
-    <nav class="vnav" aria-label="Views"><a href="./" aria-current="page">Quick view</a><a href="planner.html" id="toPlan">Full planner</a></nav>
-    <header class="head"><div><h1 id="hello"></h1><p id="moti"></p></div><div class="pct"><b id="pct"></b><span>today</span></div></header>
+    <header class="head"><p id="hello"></p><p class="pct"><b id="pct"></b> of today done</p></header>
 
-    <section class="card" id="today">
-      <div class="lbl"><span data-ic="calendar-check">Session</span><span class="seg" id="seg"></span></div>
-      <div class="sug"><h2 id="sugT"></h2><p id="sugW"></p></div>
+    <section class="card plan" id="today">
+      <div class="lbl"><span id="planL">Today's plan</span><span class="seg" id="seg"></span></div>
+      <h1 id="sugT"></h1><p id="sugW"></p>
       <button class="go" id="goBtn"></button>
       <div class="types" id="types"></div>
-      <button class="link" id="moreBtn">Add another session</button>
-      <div class="note" id="undoRow"><span id="undoT"></span><button id="undoBtn" data-ic="undo-2">Undo</button></div>
+      <div class="under"><button class="link" id="moreBtn"></button><span class="note" id="undoRow"><button id="undoBtn" data-ic="undo-2">Undo</button></span></div>
+    </section>
+
+    <section class="card closed" id="closed" hidden>
+      <div class="medal" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M32 3l7.5 5.5 9.3-.4 2.5 9 7.7 5.2L56 31l3 8.7-7.7 5.2-2.5 9-9.3-.4L32 59l-7.500-5.500-9.3.4-2.5-9L5 39.700 8 31l-3-8.7 7.7-5.2 2.5-9 9.3.4z"/></svg><b id="closedN"></b></div>
+      <div><b id="closedT"></b><p id="closedS"></p></div>
+      <button class="x" id="closedX">Nice</button>
+    </section>
+
+    <section class="card" id="recap" hidden>
+      <div class="lbl"><span data-ic="calendar-days">Your week</span><span id="recapD"></span></div>
+      <div class="three" id="recapB"></div>
+      <p id="recapS"></p>
     </section>
 
     <section class="card" id="gym">
       <div class="lbl"><span data-ic="dumbbell">Gym this week</span><span class="chip" id="chip"></span></div>
       <div class="hero"><div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><circle class="bg" cx="48" cy="48" r="40"/><circle id="arc" cx="48" cy="48" r="40"/></svg><div id="cnt"></div></div>
-      <div class="streak"><span data-ic="flame"></span><b id="stNow"></b><span id="stTxt"></span></div></div>
+      <div class="streak"><span data-ic="flame"></span><b id="stNow"></b><span id="moti"></span></div></div>
       <div class="strip" id="strip"></div>
     </section>
 
-    <label class="card well"><span data-ic="salad"><b>Ate clean today</b></span><input type="checkbox" class="chk" id="well"></label>
+    <label class="card well"><span data-ic="salad"><b>Ate clean today</b></span><input type="checkbox" class="chk" id="well" switch></label>
 
     <section class="card" id="top3">
       <div class="lbl"><span data-ic="list-todo">Top priorities</span><span id="topN"></span></div>
       <div id="topRows"></div>
     </section>
 
-    <section class="card" id="year">
+    <button class="card fold" id="fold" aria-expanded="false" aria-controls="year"><span data-ic="calendar-days">Gym year and records</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <section class="card" id="year" hidden>
       <div class="lbl"><span data-ic="calendar-days">Gym year</span><span id="yearN"></span></div>
       <div class="scroll" id="scroll"><div class="months" id="months" aria-hidden="true"></div><div class="map" id="map" role="group" aria-label="One square per day"></div></div>
       <div class="legend" id="legend"></div>
@@ -66,6 +100,6 @@
   </div>
 </main>
 <div class="toast" id="toast" role="status"></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js" blocking="render"></script>
 </body>
 </html>

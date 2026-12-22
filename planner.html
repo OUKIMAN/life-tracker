@@ -15,26 +15,19 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="planner.css">
+<link rel="stylesheet" href="native.css">
 </head>
 <body>
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <a href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/></svg><span>Today</span></a>
+  <a href="planner.html#life" data-tab="life"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Life</span></a>
+  <a href="planner.html#today" data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span>Plan</span></a>
+  <a href="planner.html#week" data-tab="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Week</span></a>
+  <a href="planner.html#more" data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg><span>More</span></a>
+</nav>
+<div class="bar-top"></div>
 <div class="wrap">
-  <nav class="vnav" aria-label="Views"><a href="./">Quick view</a><a href="planner.html" aria-current="page">Full planner</a></nav>
-  <header class="top">
-    <div class="brand"><div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg></div><div><h1>Life Tracker</h1><div class="sub"><span class="tag" id="testTag" hidden>Test copy</span></div></div></div>
-    <div class="today-date"><span id="topDate"></span><span class="sync" id="sync">Loading your sheet…</span></div>
-  </header>
-  <div class="bar2">
-    <nav class="tabs" role="tablist">
-      <button class="tab" role="tab" data-tab="life" aria-selected="true"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Life</button>
-      <button class="tab" role="tab" data-tab="today" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>Plan</button>
-      <button class="tab" role="tab" data-tab="week" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Week</button>
-      <button class="tab" role="tab" data-tab="y2027" aria-selected="false"><svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>2027</button>
-    </nav>
-    <div class="tools">
-      <button class="btn sm" id="exportBtn">Backup</button>
-      <button class="btn sm" id="importBtn">Import</button>
-    </div>
-  </div>
+  <header class="top"><h1 id="title">Life</h1><span class="tag" id="testTag" hidden>Test copy</span><button class="sync" id="sync" data-a="sheetref" aria-live="polite"><i></i><span id="syncT">Syncing</span></button></header>
 
   <section class="view on" id="v-life">
     <div class="grid">
@@ -45,10 +38,6 @@
       <div class="card s3" id="c-water"></div>
       <div class="card s5" id="c-food"></div>
       <div class="card s4" id="c-sleep"></div>
-      <div class="card s12 learn" id="c-learn"></div>
-      <div class="card s4" id="c-read"></div>
-      <div class="card s4" id="c-check"></div>
-      <div class="card s4" id="c-line"></div>
     </div>
   </section>
 
@@ -80,6 +69,7 @@
   </section>
 
   <section class="view" id="v-y2027">
+    <button class="btn sm back" data-tab="more">‹ More</button>
     <div class="grid">
       <div class="card s5"><div class="lbl">Life areas <b id="areaAvg"></b></div><div class="areas" id="areas"></div></div>
       <div class="card s7"><div class="lbl">Balance wheel</div><svg class="radar" id="radar" viewBox="0 0 400 400" role="img" aria-label="Radar chart of life area scores"></svg></div>
@@ -87,13 +77,27 @@
       <div class="card s12" id="c-goals"></div>
     </div>
   </section>
-  <p class="foot">Saved in your Sheet. Log workouts (today or a past day), protein meals and weight right here. </p>
+  <section class="view" id="v-more">
+    <div class="grid">
+      <div class="card s12 menu">
+        <button class="mrow" data-tab="y2027"><span><b>2027</b><small>Goals, life areas and the habit year</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mrow" id="exportBtn"><span><b>Back up the planner</b><small>Copy your planner days and settings as text</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mrow" id="importBtn"><span><b>Restore a backup</b><small>Paste a backup you saved before</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="mrow" id="codeBtn"><span><b>Connect another device</b><small>Copy your private connection code</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="card s5" id="c-check"></div>
+      <div class="card s7" id="c-line"></div>
+      <div class="card s12 learn" id="c-learn"></div>
+      <div class="card s5" id="c-read"></div>
+    </div>
+  </section>
+
 </div>
 
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileIn" accept="application/json,.json" hidden>
-<script type="module" src="planner.js"></script>
+<script type="module" src="planner.js" blocking="render"></script>
 </body>
 </html>
