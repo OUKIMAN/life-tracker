@@ -224,7 +224,7 @@ $('connect').addEventListener('submit', async e => {
   try {
     const r = await api(c, { action: 'load' });
     if (!r.ok) err.textContent = r.error === 'key' ? 'That code was not accepted.' : 'The Sheet did not answer. Try again.';
-    else { conf = c; write('lt.conf', c); snap = r; write('lt.snap', r); $('code').value = ''; status('ok'); navigator.storage?.persist?.(); render(); sync(); }
+    else { conf = c; write('lt.conf', c); snap = r; write('lt.snap', r); $('code').value = ''; status('ok'); navigator.storage?.persist?.(); $('code').blur(); render(); scrollTo(0, 0); setTimeout(() => scrollTo(0, 0), 400); sync(); }   // the keyboard had scrolled the page
   } catch { err.textContent = 'Could not reach your Sheet. Check the connection and try again.'; }
   btn.disabled = false; btn.textContent = 'Connect';
 });
