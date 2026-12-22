@@ -1,4 +1,4 @@
-import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, suggest, motivation, recap } from './logic.js';
+import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, MAIN, motivation, recap } from './logic.js';
 import { ICONS } from './icons.js';
 import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers } from './net.js';
 import { buzz, native, weekWin, saveText } from './ui.js';
@@ -109,17 +109,15 @@ function render() {
   $('hello').textContent = (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
 
-  // the plan
-  const y = addDays(T, -1), k = sel || T, had = days[k] || [], s = suggest(v.sessions, T), isT = k === T;
-  $('planL').textContent = isT ? "Today's plan" : 'Another day';
+  // today's session: the choice is always yours
+  const y = addDays(T, -1), k = sel || T, had = days[k] || [], isT = k === T, prev = v.sessions.reduce((a, x) => x[0] < k && (!a || x[0] > a[0]) ? x : a, null);
   put($('seg'), [[T, 'Today'], [y, 'Yesterday'], ...(sel && sel !== y ? [[sel, nice(sel)]] : [])].map(([d, n]) => `<button data-day="${d}" class="${d === k ? 'on' : ''}" aria-pressed="${d === k}">${n}</button>`).join(''));
-  $('sugT').textContent = !isT ? (had.length ? had.join(' + ') : 'What did you train?') : s.kind === 'rest' ? 'Rest day' : s.kind === 'flex' ? 'Flexible day' : s.type + (s.type.includes('+') ? '' : ' day');
-  $('sugW').textContent = isT ? (s.kind === 'done' ? 'Done for today. Well trained.' : s.why) : had.length ? `Logged for ${when(k)}.` : `Adds a session to ${when(k)}.`;
-  const main = isT && s.kind === 'train' ? s.type : '', open = more || (!isT && !had.length), go = $('goBtn');   // the button keeps its place after logging, so nothing jumps under the finger
-  go.textContent = main ? 'Log ' + main : had.length ? had.join(' + ') + ' logged ✓' : 'Log a session'; go.className = 'go' + (main ? '' : had.length ? ' ok' : ' alt');
-  go.hidden = open && !main && !had.length; go.disabled = !!had.length; if (main) go.dataset.t = main; else delete go.dataset.t;
-  $('types').hidden = !open; $('moreBtn').textContent = open ? 'Show less' : had.length ? 'Add another session' : 'Something else'; $('moreBtn').hidden = (open && !more) || (!open && !main && !had.length);
-  put($('types'), TYPES.filter(t => t !== main).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join(''));
+  $('sugT').textContent = had.length ? had.join(' + ') + (isT && had.length === 1 ? ' day' : '') : isT ? 'Pick your workout' : 'What did you train?';
+  $('sugW').textContent = had.length ? (isT ? 'Done for today. Well trained.' : `Logged for ${when(k)}.`) : !isT ? `Adds a session to ${when(k)}.` : prev ? `Last time: ${days[prev[0]].join(' + ')}, ${when(prev[0])}.` : 'Your first session starts here.';
+  put($('pick'), MAIN.map(t => `<button class="go ${t}" data-t="${t}" aria-label="Log ${t}">${t}</button>`).join('')); $('pick').hidden = !!had.length;
+  $('goBtn').hidden = !had.length; $('goBtn').textContent = had.join(' + ') + ' logged ✓';   // takes the place of the choices, so nothing jumps under the finger
+  $('types').hidden = !more; $('moreBtn').textContent = more ? 'Show less' : had.length ? 'Add another session' : 'Something else';
+  put($('types'), TYPES.filter(t => had.length || !MAIN.includes(t)).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join(''));
   const l = read('lt.last'), canUndo = l && v.sessions.some(x => x[1] === l.t && Math.abs(x[2] - l.ts) < 5);
   $('undoRow').hidden = !canUndo; if (canUndo) $('undoBtn').setAttribute('aria-label', `Undo ${l.t}, ${when(l.k)}`);
 
@@ -153,8 +151,8 @@ function render() {
   top.forEach((x, i) => { const r = $('topRows').children[i], [c, t] = r.children; r.classList.toggle('done', x.done); c.checked = x.done; if (document.activeElement !== t && t.value !== x.t) t.value = x.t; });
   const set = top.filter(x => x.t.trim()), ok = set.filter(x => x.done).length;
   $('topN').textContent = set.length ? `${ok} of ${set.length}` : '';
-  const trained = (days[T] || []).length > 0, rest = s.kind === 'rest' || s.kind === 'flex';
-  $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + (trained || rest ? 1 : 0)) / (2 + set.length) * 100) + '%';
+  const trained = days[T] ? 1 : 0;   // a day without training is never held against you
+  $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + trained) / (1 + trained + set.length) * 100) + '%';
 
   // year
   const from = addDays(wk, -52 * 7); let cells = '', months = '', m = -1, n = 0;
@@ -185,7 +183,6 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (b.id === 'undoBtn') { const l = read('lt.last'); if (l) unlog(l); }
   else if (b.id === 'moreBtn') { more = !more; render(); }
-  else if (b.id === 'goBtn' && !d.t) { more = true; render(); }
   else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
   else if (b.id === 'fold') { const open = $('year').hidden; $('year').hidden = !open; b.setAttribute('aria-expanded', open); if (open) { toEnd(); $('year').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
   else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }

@@ -23,7 +23,8 @@ button,input{font:inherit;color:inherit}button{border:0;background:none;padding:
 .plan{background:linear-gradient(150deg,rgba(167,139,250,.24),rgba(244,114,182,.10) 60%),var(--glass);border-color:rgba(196,181,253,.24);padding:18px}
 .plan h1{font-size:40px;line-height:1.05;letter-spacing:-.035em;margin:2px 0 6px;overflow-wrap:anywhere}.plan>p{font-size:16px;color:#cfcae3;min-height:23px}
 .under{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;margin:8px 0 -8px}
-.go{width:100%;min-height:60px;margin-top:16px;border-radius:18px;background:var(--grad);color:#1b0b2e;font-weight:800;font-size:19px;transition:transform .12s,opacity .12s}.go.alt{background:rgba(255,255,255,.12);color:var(--ink);font-weight:700}.go.ok{background:rgba(52,211,153,.16);color:var(--ok);cursor:default}
+.go{width:100%;min-height:60px;margin-top:16px;border-radius:18px;background:var(--grad);color:#1b0b2e;font-weight:800;font-size:19px;transition:transform .12s,opacity .12s}.go.ok{background:rgba(52,211,153,.16);color:var(--ok);cursor:default}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pick .go{background:var(--a)}
 .go:active,.t:active{transform:scale(.97)}
 .types{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:8px;margin-top:10px}
 .t{min-height:46px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-weight:650;transition:transform .1s}
