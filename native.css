@@ -20,7 +20,7 @@ button,a,label,input[type=checkbox],input[type=range],.tabbar{-webkit-user-selec
   .tabbar a{flex-direction:column;gap:3px;font-size:11px;min-height:48px}.tabbar svg{width:23px;height:23px}
   .wrap{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}.toast{bottom:calc(74px + env(safe-area-inset-bottom))!important}
 }
-@media(min-width:900px){.tabbar{position:sticky;z-index:45;top:12px;gap:4px;max-width:560px;margin:0 auto 16px;background:rgba(30,27,48,.92);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:4px}.tabbar a{gap:7px;padding:9px 12px;border-radius:99px;font-size:14px}.tabbar svg{width:17px;height:17px}.tabbar a[aria-current]{background:rgba(255,255,255,.14)}}
+@media(min-width:900px){.tabbar{position:sticky;z-index:45;top:12px;gap:4px;max-width:640px;margin:0 auto 16px;background:rgba(30,27,48,.92);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:4px}.tabbar a{gap:7px;padding:9px 12px;border-radius:99px;font-size:14px}.tabbar svg{width:17px;height:17px}.tabbar a[aria-current]{background:rgba(255,255,255,.14)}}
 @media(hover:hover){.tabbar a:hover{color:#fff}}
 input.sw{flex:none;margin:0;width:auto;height:auto;accent-color:#a78bfa;font-size:18px!important}
 /* celebration */

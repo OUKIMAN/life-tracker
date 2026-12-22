@@ -1,8 +1,9 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
 import { api, read, write, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody } from './net.js';
-import { diff, apply, AREAS, defaultSettings, newDay } from './merge.js';
+import { diff, apply, AREAS, defaultSettings, newDay, pack, unpack } from './merge.js';
 import { morph, confetti, weekWin, native, saveText } from './ui.js';
 import { applyOps, byDay, streaks } from './logic.js';
+import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights } from './grow.js';
 // .html redraws a card in place, changing only what differs
 Object.defineProperty(Element.prototype,'html',{set(h){morph(this,h)}});
 // While this page is open it sends its own changes; the quick view sends them only when no planner is open.
@@ -27,7 +28,7 @@ const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 let S;
 function load(){try{S=JSON.parse(localStorage.getItem(LS))}catch(e){S=null}
   if(!S||typeof S!=='object'||!S.settings)S={v:1,settings:defaultSettings(),days:{}};
-  S.days=S.days||{};const d=defaultSettings();for(const k in d)if(S.settings[k]==null)S.settings[k]=d[k];
+  unpack(S);const d=defaultSettings();for(const k in d)if(S.settings[k]==null)S.settings[k]=d[k];
   for(const a of AREAS)if(S.settings.areas[a]==null)S.settings.areas[a]=5;
 }
 load();
@@ -42,7 +43,6 @@ const dirty=new Set();let pTimer=0;
 function persist(){clearTimeout(pTimer);pTimer=setTimeout(()=>{try{saveLocal()}catch(e){}flush()},350)}
 function touchDay(k=todayKey){day(k)._t=Date.now();dirty.add('d-'+k);persist()}
 function touchSet(){S.settings._t=Date.now();dirty.add('settings');persist()}
-addEventListener('pagehide',()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}});
 
 /* ---------- sync: only what changed is sent, and changes from other devices are merged in ---------- */
 const conf=read('lt.conf');if(!conf)location.replace('./');
@@ -56,16 +56,20 @@ const objFor=k=>k==='settings'?S.settings:S.days[k.slice(2)];
 const blank=k=>k==='settings'?defaultSettings():newDay();
 const setObj=(k,o)=>{if(k==='settings')S.settings=o;else S.days[k.slice(2)]=o};
 const changes=k=>{const o=objFor(k);return o?diff(S.base[k]||{},o,blank(k)):null};
-const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(S));localStorage.setItem('lt.pwait',String(unsent()))}catch(e){toast('This device is out of storage.')}};
+const packed=()=>JSON.stringify(pack(S,keyOf(addDays(new Date(),-400))));
+const saveLocal=()=>{try{localStorage.setItem(LS,packed());localStorage.setItem('lt.pwait',String(unsent()))}catch(e){toast('This device is out of storage.')}};
 const unsent=()=>Q10.length+['settings',...Object.keys(S.days).map(k=>'d-'+k)].filter(k=>changes(k)).length;
+let solo=0;
 async function flush(){if(flushing||keyBad||!dirty.size)return;const docs=[],sent={};
-  for(const k of dirty){const p=changes(k);if(p){docs.push({k,p});sent[k]=structuredClone(objFor(k))}}dirty.clear();if(!docs.length){setSync(true);return}
+  for(const k of [...dirty]){if(docs.length>=(solo?1:40))break;dirty.delete(k);const p=changes(k);if(p){docs.push({k,p});sent[k]=structuredClone(objFor(k))}}   // the Sheet takes 60 days at a time
+if(!docs.length){setSync(true);return}
   flushing=true;setSync('saving');clearTimeout(retryT);let ok=false;
   try{const r=await api2({action:'plan.save',docs});ok=true;saveFails=0;let show=false;
     for(const [k,t,j] of r.store){const o=JSON.parse(j),since=diff(sent[k],objFor(k),{}),n=apply({...blank(k),...o},since);S.base[k]=o;if(since)dirty.add(k);if(diff(objFor(k),n,{}))show=true;setObj(k,n)}
     saveLocal();if(show)safeRender();}
-  catch(e){if(e instanceof Refused)toast(e.message);else{docs.forEach(d=>dirty.add(d.k));setSync(false);retryT=setTimeout(flush,Math.min(60000,2000*2**Math.min(saveFails++,5)))}}
-  finally{flushing=false;if(ok)setSync(true);if(ok&&dirty.size)setTimeout(flush,300)}}
+  catch(e){if(e instanceof Refused){ok=true;if(docs.length>1){solo=docs.length;docs.forEach(d=>dirty.add(d.k))}else toast(e.message)}else{   // one day it cannot take must not hold back the others: they go one by one
+docs.forEach(d=>dirty.add(d.k));setSync(false);retryT=setTimeout(flush,Math.min(60000,2000*2**Math.min(saveFails++,5)))}}
+  finally{flushing=false;if(solo&&docs.length===1)solo--;if(ok)setSync(true);if(ok&&dirty.size)setTimeout(flush,300)}}
 let fresh=false,lost=false,epoch=0;                                      // fresh: the Sheet answered since this page opened. epoch: counts confirmed entries
 function setSync(st){if(st===true)lost=false;if(st===false)lost=true;const el=$('sync'),n=unsent(),busy=flushing||q10run;
   const st2=keyBad?'bad':lost?'off':!fresh||busy?'busy':'ok',word=saveText(st2,n);$('syncT').textContent=word;el.className='sync '+(word==='Saved'?'on':word==='Syncing'?'busy':st2)}
@@ -80,11 +84,15 @@ document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{const
 // The app was pointed at another Sheet: what this device remembers of the old one must not win over the new one.
 function moved(sh){if(SH&&sh&&!!SH.test!==!!sh.test)for(const k in S.base)S.base[k]._t=0}
 function setSheet(sh,cached){if(!sh)return;moved(sh);$('testTag').hidden=!sh.test;const prev=SH;if(!sh.money&&prev&&prev.money)sh.money=prev.money;SH=sh;if(!cached){try{localStorage.setItem(SHK,JSON.stringify(sh))}catch(e){}celebrate(prev,sh)}gApply();const a=document.activeElement,typing=a&&a.closest&&a.closest('#c-habits form');
-  if(!typing)rHabits();rHero();rLT();rMoney();rLearn();if(!(a&&a.closest&&a.closest('#c-gym,#c-food')&&/^(INPUT|SELECT)$/.test(a.tagName)))rGym();rRituals();rDate();rWeek();rHeat()}
+  if(!typing)rHabits();rHero();rLT();rMoney();rLearn();if(!(a&&a.closest&&a.closest('#c-gym,#c-food')&&/^(INPUT|SELECT)$/.test(a.tagName)))rGym();rRituals();rDate();rWeek();rHeat();rGrow()}
 // A failed read is tried again soon, and at once when the connection returns.
+// Everything is read when the planner opens and every half hour; in between only what was saved since the newest copy here, with ten minutes to spare.
+let fullAt=0;const newest=()=>Object.values(S.base).reduce((m,o)=>Math.max(m,+o._t||0),0);
 async function refreshSheet(){if(loading||keyBad)return;loading=true;lastRef=Date.now();
   try{const w=take();if(w.length){const r=await api2({action:'sync',ops:bare(w)});settle(w,r.results).forEach(m=>toast('One change could not be saved: '+m));const{results,...snap}=r;write('lt.snap',snap)}
-    const e0=epoch,r=await api2({action:'plan.load'},20000);fresh=true;moved(r.sheet);applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true);flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
+    let all=Date.now()-fullAt>1800000;const e0=epoch,ask=()=>api2(all?{action:'plan.load'}:{action:'plan.load',since:newest()-600000},all?45000:20000);let r=await ask();
+    if(!all&&SH&&!!SH.test!==!!r.sheet.test){all=true;r=await ask()}   // another Sheet: what is new here means nothing there
+    fresh=true;if(all)fullAt=Date.now();moved(r.sheet);applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true);flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
   catch(e){lastRef=Date.now()-38000;setSync(false)}finally{loading=false}}
 let lastRef=0;
 const awake=()=>{active=Date.now();q10try=0;saveFails=0;flush();q10pump();if(Date.now()-lastRef>5000)refreshSheet()};
@@ -199,13 +207,13 @@ function gApply(){if(!SH||!SH.w)return;if(!SH._w0){SH._w0=Object.assign({},SH.w)
    if(dk===todayKey){if(sign>0){w.trained_today='yes';w.today_session=x.type}else if(!dn[(parseKey(todayKey)-mon)/864e5|0])w.trained_today='no'}}
   else if(g==='food'&&x.meal&&dk===todayKey)w.today_meals=Math.max(0,(+w.today_meals||0)+sign);
   else if(g==='weight'&&sign>0)w.weight_last=x.kg
-  else if(g==='tick')SH.habits.forEach(h=>{if(h.opt===x.habit)for(const k in h.days)if(h.days[k][0]===x.date)h.days[k][2]=h.days[k][3]=x.on;if(h.opt===x.habit&&h.date===x.date){if(x.on!==h.done)h.streak=Math.max(0,h.streak+(x.on?1:-1));h.done=h.mine=x.on}})
+  else if(g==='tick')SH.habits.forEach(h=>{if(h.opt===x.habit)for(const k in h.days)if(h.days[k][0]===x.date)h.days[k][2]=h.days[k][3]=x.on;if(h.opt===x.habit&&h.log)growTick(h,x.date,x.on);if(h.opt===x.habit&&h.date===x.date){if(x.on!==h.done)h.streak=Math.max(0,h.streak+(x.on?1:-1));h.done=h.mine=x.on}})
   else if(g==='study'&&SH.learn){SH.learn.hoursWeek+=x.hours;SH.learn.inProgress.forEach(c=>{if(c.name===x.course)c.week+=x.hours})}});
  SH.w=w}
 const quickLogs=()=>queue().filter(o=>o.type==='log'||o.type==='unlog').map(o=>({kind:'workout',undo:o.type==='unlog',args:{type:o.t,date:o.k,ts:o.ts}}));
 /** Every session this device knows of, sent or not. */
 const sessions=()=>applyOps(read('lt.snap')||{sessions:[],goal:3},[...queue(),...asOps(Q10.filter(o=>!o.cancel))]).sessions;
-function q10paint(){try{gApply();rHabits();rLearn();rGym();rHero();rLT();rRituals();rDate();rWeek()}catch(e){}}
+function q10paint(){try{gApply();rHabits();rLearn();rGym();rHero();rLT();rRituals();rDate();rWeek();rGrow()}catch(e){}}
 function q10label(kind,a){if(a._lab)return a._lab;let l=kind==='workout'?a.type+' '+(+a.min)+' min':kind==='weight'?String(a.kg).replace(',','.')+' kg':((a.meal?'Meal':'Snack')+(+a.prot?', '+(+a.prot)+' g protein':''));if(a.date&&a.date!==todayKey){const d=parseKey(a.date);l+=' ('+DOW[(d.getDay()+6)%7]+' '+d.getDate()+')'}return l}
 function q10check(kind,a){if(kind==='workout'){const m=+a.min;if(!(m>=5&&m<=300))return 'Minutes should be between 5 and 300.'}else if(kind==='weight'){const w=+String(a.kg).replace(',','.');if(!(w>=30&&w<=250))return 'Weight should be between 30 and 250 kg.'}else if(kind==='food'){if(!(+a.prot)&&!a.meal)return 'Add some protein or tick meal.'}return ''}
 let lastTs=0,tapped={};
@@ -306,9 +314,9 @@ function rRadar(){const a=S.settings.areas,c=200,R=140,pt=(i,v)=>{const ang=-Mat
   AREAS.forEach((n,i)=>{const[x,y]=pt(i,10);g+=`<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="rgba(255,255,255,.07)"/>`;const[lx,ly]=pt(i,11.9);g+=`<text x="${lx}" y="${ly}" fill="#c9c2bc" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="middle">${n}</text>`});
   g+=`<polygon points="${AREAS.map((n,i)=>pt(i,a[n]).join(',')).join(' ')}" fill="url(#rg)" stroke="#a78bfa" stroke-width="2.5" stroke-linejoin="round" style="filter:drop-shadow(0 0 10px rgba(167,139,250,.5))"/>`;
   AREAS.forEach((n,i)=>{const[x,y]=pt(i,a[n]);g+=`<circle cx="${x}" cy="${y}" r="4.5" fill="#fff" stroke="#f472b6" stroke-width="2"/>`});$('radar').html=g}
-function rHeat(){const y0=new Date(2027,0,1);let html='<div class="heatin">';const off=(y0.getDay()+6)%7;let col=0,lastM=-1;
+function rHeat(){const Y=Math.max(2027,new Date().getFullYear()),y0=new Date(Y,0,1);$('heatT').textContent=Y+' · habits completed per day';let html='<div class="heatin">';const off=(y0.getDay()+6)%7;let col=0,lastM=-1;
   // month labels row + squares column by column
-  const cells=[];for(let i=0;i<off;i++)cells.push(null);for(let d=new Date(y0);d.getFullYear()===2027;d=addDays(d,1))cells.push(new Date(d));
+  const cells=[];for(let i=0;i<off;i++)cells.push(null);for(let d=new Date(y0);d.getFullYear()===Y;d=addDays(d,1))cells.push(new Date(d));
   for(let i=0;i<cells.length;i+=7){const wk=cells.slice(i,i+7),first=wk.find(Boolean);let lab='';if(first){const m=wk.filter(Boolean).find(x=>x.getDate()===1)||(i===0?first:null);if(m&&m.getMonth()!==lastM){lab=MON[m.getMonth()];lastM=m.getMonth()}}
     html+=`<div class="hm">${lab}</div>`;for(let j=0;j<7;j++){const d=wk[j];if(!d){html+='<div></div>';continue}const k=keyOf(d),hh=histOf(k),n=hh[0],r=hh[1]?n/hh[1]:0,l=n===0?0:r<.34?1:r<.67?2:r<1?3:4;html+=`<button class="sq ${l?'l'+l:''} ${k===todayKey?'td':''}" data-k="${k}" data-n="${n}" data-t="${hh[1]}" aria-label="${k}: ${n} habits"></button>`}
     col++}
@@ -317,13 +325,64 @@ function heatInfo(el){const d=parseKey(el.dataset.k),n=+el.dataset.n,t=+el.datas
 function rGoals(){const g=S.settings.goals;$('c-goals').html=`<div class="lbl">2027 goals <b>${g.length?Math.round(g.reduce((s,x)=>s+x.pct,0)/g.length)+'% overall':''}</b></div><div>${g.length?g.map(x=>`<div class="goal"><div class="spread"><input class="inline" data-a="goalname" data-id="${x.id}" value="${esc(x.name)}" aria-label="Goal"><span class="pc">${x.pct}%</span><button class="x" data-a="delgoal" data-id="${x.id}" aria-label="Delete goal">×</button></div><div class="track"><div class="fill" style="width:${x.pct}%"></div></div><input type="range" min="0" max="100" step="5" value="${x.pct}" data-a="goalpct" data-id="${x.id}" style="--p:${x.pct}%" aria-label="Progress"></div>`).join(''):'<div class="empty">No goals yet.</div>'}</div><form class="addrow" data-f="goal"><input name="n" placeholder="Add a 2027 goal" required aria-label="New goal"><button class="btn pri">Add</button></form>`}
 function render2027(){rAreas();rHeat();rGoals()}
 
-function renderAll(){renderToday();rWeek();render2027()}
+
+/* ---------- GROW: a picture per habit, one piece per day done ---------- */
+const growTick=(h,date,on)=>{const i=h.log.length-1-Math.round((parseKey(h.date)-parseKey(date))/864e5);if(i<0||i>=h.log.length||(h.log[i]==='1')===!!on)return;h.log=h.log.slice(0,i)+(on?'1':'0')+h.log.slice(i+1);h.total=Math.max(0,h.total+(on?1:-1))};
+const lookFor=h=>lookOf(h,S.settings.look||{}),lower=s=>s.charAt(0).toLowerCase()+s.slice(1);
+/** On which days of the calendar a habit was done: true, false, or null when it was not due. */
+const habitDay=(h,k)=>{const i=h.log.length-1-Math.round((parseKey(todayKey)-parseKey(k))/864e5),c=h.log[i];return c==='1'?true:c==='0'?false:null};
+const nPieces=(look,n)=>n+' '+UNIT[look][n===1?0:1];
+function growCard(o){const g=growth(o.total,o.sizes),left=g.of-g.n;
+  return `<div class="gcard ${o.done?'fed':''} ${o.risk?'dry':''}"><button class="gpic" data-a="gopen" data-id="${o.id}" aria-label="Open ${esc(o.name)}">${scene(o.look,g,o.id,nPieces(o.look,g.n))}${g.full?`<em>🏅 ${g.full}</em>`:''}</button>
+   <div class="gname"><b>${esc(o.name)}</b>${o.action}</div><div class="track"><div class="fill" style="width:${g.p*100}%"></div></div>
+   <small class="mut">${o.done?'Fed today. ':o.risk?'Thirsty: one tick today helps. ':''}${g.n} of ${g.of} ${o.word||'days'}${left<=3?`, ${left} to go!`:''}</small></div>`}
+const gymTotal=()=>sessions().length;
+function rGrow(){const el=$('c-grow');if(go.at!=='grow')return;if(!SH){el.html='<div class="lbl">Your world</div><div class="skel"><i style="width:62%"></i><i></i></div>';return}
+  const hs=SH.habits.filter(h=>h.log!=null),due=hs.filter(h=>h.today),fed=due.filter(h=>h.done).length,gt=gymToday(),pieces=hs.reduce((s,h)=>s+h.total,0)+gymTotal();
+  const cards=hs.map(h=>growCard({id:h.slot,name:h.name,look:lookFor(h),total:h.total,done:h.done,risk:h.risk&&!h.done,action:h.today?`<input type="checkbox" class="chk" data-a="hab" data-g="1" data-slot="${h.slot}" data-d="${h.date}" ${h.done?'checked':''} ${h.done&&!h.mine?'disabled':''} aria-label="${esc(h.name)} done${h.prev?' last night':' today'}">`:'<span class="mut">not today</span>'}));
+  cards.push(growCard({id:'gym',name:'Gym',look:'mountain',total:gymTotal(),sizes:GYM_SIZES,word:'sessions',done:gt,action:gt?'<span class="gok">✓</span>':'<a class="btn sm" href="./">Log</a>'}));
+  el.html=`<div class="lbl">Your world <b>${pieces} pieces so far</b></div><div class="mut gsay">${due.length&&fed===due.length?'Everything is fed today. Look at it grow.':'Every tick adds one piece. A missed day never takes one away.'}</div><div class="ggrid">${cards.join('')}</div>`;rYear();rTips()}
+function growSheet(id){const gym=id==='gym',h=gym?null:SH&&SH.habits.find(x=>x.slot===+id);if(!gym&&!h)return;
+  const look=gym?'mountain':lookFor(h),sizes=gym?GYM_SIZES:SIZES,total=gym?gymTotal():h.total,g=growth(total,sizes),by=gym?byDay(sessions()):null,on=k=>gym?((by[k]||[]).length>0||null):habitDay(h,k);
+  const wk=monday(parseKey(todayKey)),from=addDays(wk,-7*19);let dots='',n30=0,d30=0;
+  for(let i=0;i<140;i++){const k=keyOf(addDays(from,i)),v=k>todayKey?undefined:on(k);dots+=`<i class="${v===undefined?'off':v?'y':v===false?'n':''} ${k===todayKey?'now':''}" title="${k}"></i>`}
+  for(let i=0;i<30;i++){const v=on(keyOf(addDays(parseKey(todayKey),-i)));if(v!=null&&!(i===0&&!v)){d30++;if(v)n30++}}
+  const shelf=Array.from({length:Math.min(g.full,6)},(_,i)=>finished(look,g.full-1-i,'s',sizes)).join('');
+  const box=(b,t)=>`<div><b>${b}</b><small class="mut">${t}</small></div>`,st=gym?streaks(sessions(),+(SH.w||{}).gym_goal||3,todayKey):null;
+  openSheet(`<div class="gbigpic">${scene(look,g,'big')}</div><h3>${gym?'Gym':esc(h.name)}</h3><div class="mut" style="font-size:14px">${nPieces(look,g.n)} of ${g.of}. ${g.of-g.n} more to finish this one.</div>
+   <div class="gstats">${gym?box(st.current,'week streak')+box(st.best,'best weeks')+box(n30,'days in the last 30'):box(h.streak,'day streak')+box(Math.max(h.best,h.streak),'best streak')+box((d30?Math.round(n30/d30*100):0)+'%','last 30 days')}</div>
+   ${shelf?`<div class="lbl">Finished <b>${g.full}</b></div><div class="gshelf">${shelf}</div>`:''}<div class="lbl">Last 20 weeks</div><div class="gdots20" role="img" aria-label="${n30} days in the last 30">${dots}</div>
+   ${gym?'':`<div class="lbl">Change the picture</div><div class="glooks">${Object.keys(LOOKS).map(l=>`<button data-a="glook" data-id="${id}" data-v="${l}" class="${l===look?'on':''}" aria-pressed="${l===look}">${scene(l,{n:14,of:21,full:0,p:14/21},'l'+l)}<span>${LOOKS[l]}</span></button>`).join('')}</div>`}<button class="btn" data-close>Close</button>`)}
+/** A finished picture is worth a small party. */
+function growWin(h,on,date){if(!on||!h||h.log==null)return;const g=growth(h.total);if(g.n===0&&g.full&&h.log[h.log.length-1-Math.round((parseKey(h.date)-parseKey(date))/864e5)]==='1'){confetti();toast(LOOKS[lookFor(h)]+' finished! A new one starts tomorrow.')}}
+
+/* the year in colours */
+let YM='habits';
+const YEARS={habits:['Habits',k=>{const h=histOf(k);return h[1]&&h[0]?h[0]/h[1]:h[1]&&k<todayKey?0:null},k=>histOf(k)[0]+' of '+histOf(k)[1]+' habits'],
+ mood:['Mood',k=>{const d=peek(k);return d&&d.mood?d.mood/5:null},k=>'mood '+peek(k).mood+' of 5'],energy:['Energy',k=>{const d=peek(k);return d&&d.energy?d.energy/5:null},k=>'energy '+peek(k).energy+' of 5'],
+ sleep:['Sleep',k=>{const d=peek(k);return d&&d.sleep!=null?clamp((d.sleep-3)/5,0,1):null},k=>peek(k).sleep+' h of sleep'],water:['Water',k=>{const d=peek(k);return d&&d.water?clamp(d.water/(S.settings.waterTarget||8),0,1):null},k=>peek(k).water+' glasses'],
+ focus:['Focus',k=>{const d=peek(k);return d&&d.focusSec>=60?clamp(d.focusSec/7200,.05,1):null},k=>Math.round(peek(k).focusSec/60)+' focus minutes']};
+const lvl=v=>v==null?'':v<=0?'z':v<.35?'l1':v<.65?'l2':v<.95?'l3':'l4';
+let yearAt='',YS='';
+function rYear(){const el=$('c-year');if(!el)return;const [,val,say]=YEARS[YM],from=addDays(monday(parseKey(todayKey)),-52*7);let cells='',m0=-1,n=0;
+  for(let w=0;w<53;w++){const m=addDays(from,w*7).getMonth();cells+=`<div class="hm">${m!==m0&&w<51?MON[m]:''}</div>`;m0=m;for(let i=0;i<7;i++){const k=keyOf(addDays(from,w*7+i));if(k>todayKey){cells+='<div></div>';continue}const v=val(k);if(v!=null)n++;cells+=`<button class="sq ${lvl(v)} ${k===todayKey?'td':''} ${k===YS?'sel':''}" data-a="ypick" data-k="${k}" tabindex="-1" aria-label="${k}${v!=null?': '+say(k):''}"></button>`}}
+  const pick=YS&&YS<=todayKey?YS:todayKey,has=val(pick)!=null;
+  el.html=`<div class="lbl">Your year in colours <b>${n} ${n===1?'day':'days'}</b></div><div class="pills gdays">${Object.keys(YEARS).map(k=>`<button class="pill ${k===YM?'on':''}" data-a="yset" data-v="${k}" aria-pressed="${k===YM}">${YEARS[k][0]}</button>`).join('')}</div><div class="heat" id="yheat"><div class="heatin">${cells}</div></div><div class="mut" style="font-size:13px">${esc(dayName(pick))}${pick>=keyOf(addDays(parseKey(todayKey),-1))?'':' '+MON[parseKey(pick).getMonth()]}: ${has?say(pick):'nothing logged'}</div>`;
+  if(yearAt!==YM&&$('v-grow').classList.contains('on')){yearAt=YM;$('yheat').scrollLeft=1e5}}
+
+/* what goes together */
+function rTips(){const el=$('c-tips');if(!el||!SH)return;const d=T(),rated=Object.keys(S.days).filter(k=>S.days[k].mood).length;
+  const facts=[...SH.habits.filter(h=>h.log!=null).map(h=>({name:'“'+h.name+'” done',on:k=>k===todayKey&&!h.done?null:habitDay(h,k)})),{name:'a gym session',on:k=>k===todayKey&&!gymToday()?null:gymOn(k)},{name:'7 h of sleep or more',on:k=>{const x=peek(k);return x&&x.sleep!=null?x.sleep>=7:null}}];
+  const found=insights(S.days,facts),rate=`<div class="rate">${[1,2,3,4,5].map(v=>`<button class="${d.mood===v?'on':''}" data-a="rate" data-k="mood" data-v="${v}" aria-label="Mood ${v} of 5" aria-pressed="${d.mood===v}">${['😞','😕','😐','🙂','😄'][v-1]}</button>`).join('')}</div>`;
+  el.html=`<div class="lbl">What goes together</div>${found.length?found.map(x=>`<div class="gtip"><b>${x.a>x.b?'▲':'▼'} ${x.word} ${x.a.toFixed(1)}</b> on days with ${esc(x.name)}, ${x.b.toFixed(1)} without <small class="mut">(${x.n} days)</small></div>`).join('')+'<div class="mut" style="font-size:12px">A pattern in your own days, not proof that one causes the other.</div>':`<div class="mut" style="font-size:14px">Rate your mood each day. After about two weeks, this card shows which habits go with your better days.</div><div class="track"><div class="fill" style="width:${clamp(rated/14,0,1)*100}%"></div></div><div class="mut" style="font-size:13px">${rated<14?rated+' of about 14 days rated':'No clear pattern yet. It keeps looking.'}</div>`}<div class="gmood"><span>How is today?</span>${rate}</div>`}
+
+function renderAll(){renderToday();rWeek();render2027();rGrow()}
 
 /* ---------- events ---------- */
 const pop=el=>{if(!el)return;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')};
 document.addEventListener('change',e=>{const t=e.target,a=t.dataset.a;if(!a)return;const d=T();
   if(a==='top'){const d=P();d.top[+t.dataset.i].done=t.checked;touchDay(pKey());rTop();rDate()}
-  else if(a==='hab'){const h=SH&&SH.habits.find(z=>z.slot===+t.dataset.slot);if(h&&t.dataset.d){tickHabit(h,t.checked,t.dataset.d);const pk=pickOf(h.quit?'quit':'hab');if(pk!==todayKey)toast((t.checked?'Ticked':'Unticked')+' for '+dayName(pk).replace('Yesterday','yesterday'))}}
+  else if(a==='hab'){const h=SH&&SH.habits.find(z=>z.slot===+t.dataset.slot);if(h&&t.dataset.d){tickHabit(h,t.checked,t.dataset.d);growWin(SH.habits.find(z=>z.slot===h.slot),t.checked,t.dataset.d);const pk=t.dataset.g?todayKey:pickOf(h.quit?'quit':'hab');if(pk!==todayKey)toast((t.checked?'Ticked':'Unticked')+' for '+dayName(pk).replace('Yesterday','yesterday'))}}
   else if(a==='rit'||a==='minday'){const k=pickOf('rit'),x=day(k);if(a==='rit')x.rit[t.dataset.id]=t.checked;else x.minDay=t.checked;ritSave(k)}else if(a==='gmeal'){GYM.meal=t.checked}else if(a==='gfood'){const k=t.value;if(FOOD[k]){const x=GYM.plate.find(z=>z.k===k);if(x)x.q+=1;else GYM.plate.push({k,q:1})}rGym()}else if(a==='todo'){const d=P(),x=d.todos.find(z=>z.id===t.dataset.id);if(x)x.done=t.checked;touchDay(pKey());rTodo();rDate()}
   else if(a==='tmin'){const m=clamp(Math.round(num(t.value))||40,1,240);if(!TM.run){TM.dur=TM.left=m*60;TM.logged=0;saveTM()}S.settings.focusMin=m;touchSet();rFocus()}
 
@@ -354,7 +413,11 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-t
 
 
   else if(a==='bplus'){const b=S.settings.book;b.pages=Math.min(b.total,b.pages+ +t.dataset.v);touchSet();rRead()}
-  else if(a==='rate'){const k=t.dataset.k,v=+t.dataset.v;d[k]=d[k]===v?0:v;touchDay();rCheck()}
+  else if(a==='rate'){const k=t.dataset.k,v=+t.dataset.v;d[k]=d[k]===v?0:v;touchDay();rCheck();rTips();if(YM===k)rYear()}
+  else if(a==='gopen')growSheet(t.dataset.id)
+  else if(a==='glook'){const h=SH.habits.find(x=>x.slot===+t.dataset.id);if(h){S.settings.look={...S.settings.look,[h.opt]:t.dataset.v};touchSet();rGrow();growSheet(t.dataset.id)}}
+  else if(a==='yset'){YM=t.dataset.v;rYear()}
+  else if(a==='ypick'){YS=t.dataset.k;rYear()}
   else if(a==='tgo'){if(TM.run){logFocus();TM.left=tLeft();TM.run=false}else{if(tLeft()<=0){TM.left=TM.dur;TM.logged=0}TM.end=Date.now()+TM.left*1000;TM.run=true}saveTM();rFocus()}
   else if(a==='treset'){if(TM.run)logFocus();TM.run=false;TM.left=TM.dur;TM.logged=0;saveTM();rFocus();rDate()}
   else if(a==='editblk')blockSheet(t.dataset.k,t.dataset.id)
@@ -389,7 +452,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 function confirmSheet(msg,ok){openSheet(`<h3>Are you sure?</h3><p class="mut" style="margin:0">${msg}</p><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" id="cok">Yes, go ahead</button></div>`);$('cok').onclick=()=>{closeSheet();ok()}}
 
 /* export / import */
-$('exportBtn').onclick=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}copySheet(JSON.stringify(S,null,1))};
+$('exportBtn').onclick=()=>{saveLocal();copySheet(JSON.stringify({v:1,settings:S.settings,days:S.days}))};
 function copySheet(json){openSheet(`<h3>Your backup</h3><p class="mut" style="margin:0;font-size:14px">Copy this text and keep it in Notes or a file. Paste it into Import to restore.</p><textarea id="cpTx" rows="8" readonly style="font-size:12px">${esc(json)}</textarea><div class="acts"><button class="btn" data-close>Close</button><button class="btn pri" id="cpBtn">Copy</button></div>`);
   $('cpBtn').onclick=async()=>{try{await navigator.clipboard.writeText(json);toast('Copied')}catch(e){const t=$('cpTx');t.select();toast('Select all and copy')}}}
 $('codeBtn').onclick=()=>confirmSheet('This copies your private connection code. Anyone who has it can open and change your tracker, so paste it only in your own app.',async()=>{try{await navigator.clipboard.writeText(conf.id+'.'+conf.key);toast('Code copied')}catch(e){toast('This browser did not allow copying')}});
@@ -402,9 +465,9 @@ function doImport(txt){let o;try{o=JSON.parse(txt)}catch(e){toast('That file isn
   dirty.add('settings');for(const k in S.days)dirty.add('d-'+k);persist();closeSheet();renderAll();toast('Backup imported')}
 
 /* tabs & routing */
-function go(tab,push=true){const names={life:'Life',today:'Plan',week:'Week',more:'More',y2027:'2027'};if(!names[tab])tab='life';if(tab===go.at){if(push)scrollTo({top:0,behavior:'smooth'});return}
+function go(tab,push=true){const names={life:'Life',grow:'Grow',today:'Plan',week:'Week',more:'More',y2027:'2027'};if(!names[tab])tab='life';if(tab===go.at){if(push)scrollTo({top:0,behavior:'smooth'});return}
   if(go.at)go.y[go.at]=scrollY;go.at=tab;$('title').textContent=names[tab];document.querySelectorAll('#tabbar a').forEach(b=>b.dataset.tab===(tab==='y2027'?'more':tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+tab));
-  if(push&&location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(tab==='week')rWeek();scrollTo(0,go.y[tab]||0)}
+  if(push&&location.hash!=='#'+tab)history.replaceState(null,'','#'+tab);if(tab==='week')rWeek();if(tab==='grow'){yearAt='';rGrow()}scrollTo(0,go.y[tab]||0)}
 go.y={};
 addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 
@@ -415,7 +478,7 @@ addEventListener('pagehide',saveLocal);
 
 try{const c=read(SHK);if(c&&c.habits)setSheet(c,true)}catch(e){}
 renderAll();go(location.hash.slice(1)||'life',false);
-addEventListener('storage',e=>{if(e.key===LS){const o=read(LS);if(!o||!o.days)return;for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])if(!changes(k)){const v=k==='settings'?o.settings:o.days[k.slice(2)];S.base[k]=(o.base||{})[k];setObj(k,v)}safeRender()}});
+addEventListener('storage',e=>{if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])if(!changes(k)){const v=k==='settings'?o.settings:o.days[k.slice(2)];S.base[k]=(o.base||{})[k];setObj(k,v)}safeRender()}});
 for(const k of ['settings',...Object.keys(S.days).map(x=>'d-'+x)])if(changes(k))dirty.add(k);
 if(conf){setSync('loading');flush();q10pump();refreshSheet()}
 native();autoUpdate();

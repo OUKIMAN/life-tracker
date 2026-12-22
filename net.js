@@ -1,6 +1,6 @@
 // Talking to the Sheet, and the waiting list of quick-view changes. Used by both screens.
 import { applyOps } from './logic.js';
-import { diff, apply, blankOf } from './merge.js';
+import { diff, apply, blankOf, pack } from './merge.js';
 export const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 export const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 export const Q = 'lt.q.';
@@ -73,10 +73,10 @@ export async function leftovers(conf) {
     const S = read('lt.plan'), docs = []; if (S?.settings) {
       const base = S.base = S.base || {}, get = k => k === 'settings' ? S.settings : S.days[k.slice(2)];
       for (const k of ['settings', ...Object.keys(S.days || {}).map(d => 'd-' + d)]) { const p = diff(base[k] || {}, get(k), blankOf(k)); if (p) docs.push({ k, p }); }
-      if (docs.length) {
-        const r = await ask({ action: 'plan.save', docs }); if (!r.ok) { stuck = true; return; }
+      while (docs.length) {
+        const r = await ask({ action: 'plan.save', docs: docs.splice(0, 40) }); if (!r.ok) { stuck = true; return; }
         for (const [k, , j] of r.store) { base[k] = JSON.parse(j); const o = apply({ ...blankOf(k), ...base[k] }, null); if (k === 'settings') S.settings = o; else S.days[k.slice(2)] = o; }
-        write('lt.plan', S);
+        write('lt.plan', pack(S, ''));
       }
     }
     localStorage.setItem('lt.pwait', '0');

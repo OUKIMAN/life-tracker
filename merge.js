@@ -32,6 +32,18 @@ export function apply(doc, p) {
 
 // What an untouched planner day and untouched settings look like: anything equal to this never needs sending.
 export const AREAS = ['Mind', 'Body', 'Health', 'Money', 'Career', 'Family', 'Love', 'Growth'];
-export const defaultSettings = () => ({ habits: [], waterTarget: 8, proteinTarget: 150, focusMin: 40, book: { title: '', pages: 0, total: 300 }, areas: Object.fromEntries(AREAS.map(a => [a, 5])), goals: [], _t: 0 });
+export const defaultSettings = () => ({ habits: [], waterTarget: 8, proteinTarget: 150, focusMin: 40, book: { title: '', pages: 0, total: 300 }, areas: Object.fromEntries(AREAS.map(a => [a, 5])), goals: [], look: {}, _t: 0 });
 export const newDay = () => ({ dump: '', top: [0, 1, 2].map(() => ({ t: '', done: false })), plan: [], water: 0, sleep: null, habits: {}, gym: { trained: null, type: '' }, protein: 0, meals: 0, mood: 0, energy: 0, rit: {}, minDay: false, todos: [], line: '', focusSec: 0, blocks: [], _t: 0 });
+/** What is kept on the device. A day the Sheet already has is stored once, not twice, and old ones stay in the Sheet only: a phone gives an app about 5 MB. */
+export function pack(S, from) {
+  const days = {}, base = {};
+  for (const k in S.base || {}) if (k === 'settings' || k.slice(2) >= from) base[k] = S.base[k];
+  for (const k in S.days) { const b = (S.base || {})['d-' + k]; if (!b || diff(b, S.days[k], newDay())) { days[k] = S.days[k]; if (b) base['d-' + k] = b; } }
+  return { ...S, days, base };
+}
+export function unpack(S) {
+  S.days = S.days || {}; S.base = S.base || {};
+  for (const k in S.base) if (k !== 'settings' && !S.days[k.slice(2)]) S.days[k.slice(2)] = structuredClone({ ...newDay(), ...S.base[k] });
+  return S;
+}
 export const blankOf = k => k === 'settings' ? defaultSettings() : newDay();
