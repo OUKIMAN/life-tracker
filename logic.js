@@ -15,10 +15,12 @@ export const emptyDay = () => ({ well: false, top: [0, 1, 2].map(() => ({ t: '',
 /** The saved copy with every waiting change on top: what the screen shows. */
 export function applyOps(snap, ops) {
   const v = { ...snap, sessions: snap.sessions.map(s => s.slice()), days: structuredClone(snap.days || {}) };
+  v.home = [...(snap.home || [])];
   if (snap.clean) v.clean = { ...snap.clean, days: [...snap.clean.days] };
   for (const o of ops) {
     if (o.type === 'log') { if (!v.sessions.some(s => s[1] === o.t && (s[2] === o.ts || s[0] === o.k))) v.sessions.push([o.k, o.t, o.ts]); }
     else if (o.type === 'unlog') v.sessions = v.sessions.filter(s => !(s[1] === o.t && Math.abs(s[2] - o.ts) < 5));
+    else if (o.type === 'home') v.home = v.home.filter(k => k !== o.k).concat(o.v ? o.k : []);
     else if (o.type === 'tick') { if (v.clean?.opt === o.h) v.clean.days = v.clean.days.filter(k => k !== o.k).concat(o.on ? o.k : []); }
     else {
       const e = emptyDay(), d = v.days[o.k] = v.days[o.k] || e;
@@ -45,7 +47,7 @@ export function streaks(sessions, goal, today) {
 /** The week so far against the whole week before. clean is null until the Sheet has sent those days. */
 export function recap(v, today) {
   const wk = monday(today), last = addDays(wk, -7), w = weekCounts(v.sessions), c = v.clean && (from => v.clean.days.filter(k => monday(k) === from && k <= today).length);
-  return { n: w[wk] || 0, before: w[last] || 0, goal: v.goal, streak: streaks(v.sessions, v.goal, today).current, clean: c ? c(wk) : null, cleanBefore: c ? c(last) : null, todayOpen: !!c && !v.clean.days.includes(today) };
+  return { home: (v.home || []).filter(k => monday(k) === wk && k <= today).length, n: w[wk] || 0, before: w[last] || 0, goal: v.goal, streak: streaks(v.sessions, v.goal, today).current, clean: c ? c(wk) : null, cleanBefore: c ? c(last) : null, todayOpen: !!c && !v.clean.days.includes(today) };
 }
 
 export function motivation(done, goal, streak, today) {

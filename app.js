@@ -21,7 +21,7 @@ const unsent = () => queue().length + (+localStorage.getItem('lt.pwait') || 0);
 function add(op) {
   const at = Date.now();
   op.id = String(at).padStart(14, '0') + '-' + String(++seq).padStart(5, '0') + '-' + Math.random().toString(36).slice(2, 8);
-  if (op.type === 'top' || op.type === 'well') {
+  if (op.type === 'top' || op.type === 'well' || op.type === 'home') {
     op.at = at;   // still typing: only the newest value of a field needs sending
     for (const o of queue()) if (!o.tried && o.type === op.type && o.k === op.k && o.i === op.i && o.f === op.f) localStorage.removeItem(Q + o.id);
   }
@@ -38,6 +38,13 @@ function log(t) {
   add({ type: 'log', t, k, ts });
   write('lt.last', { t, k, ts });
   sel = ''; more = false; buzz(); render(); sync();
+}
+/** A workout at home, once a day. It is shown on its day but never counts towards the gym goal or the streak. */
+function home(k, on) {
+  if (Date.now() - lastTs < 600) return;
+  lastTs = Date.now(); add({ type: 'home', k, v: on });
+  if (on) write('lt.last', { home: true, k }); else if (read('lt.last')?.home) localStorage.removeItem('lt.last');
+  sel = ''; more = false; buzz(); render(); toast(`${on ? 'Saved' : 'Removed'}: Home workout, ${when(k)}`); sync();
 }
 function unlog(s) {
   const waiting = queue().find(o => o.type === 'log' && o.ts === s.ts && o.t === s.t);
@@ -110,16 +117,16 @@ function render() {
   $('moti').textContent = motivation(done, goal, st.current, T);
 
   // today's session: the choice is always yours
-  const y = addDays(T, -1), k = sel || T, had = days[k] || [], isT = k === T, prev = v.sessions.reduce((a, x) => x[0] < k && (!a || x[0] > a[0]) ? x : a, null);
+  const y = addDays(T, -1), k = sel || T, had = days[k] || [], atHome = v.home.includes(k), isT = k === T, prev = v.sessions.reduce((a, x) => x[0] < k && (!a || x[0] > a[0]) ? x : a, null);
   put($('seg'), [[T, 'Today'], [y, 'Yesterday'], ...(sel && sel !== y ? [[sel, nice(sel)]] : [])].map(([d, n]) => `<button data-day="${d}" class="${d === k ? 'on' : ''}" aria-pressed="${d === k}">${n}</button>`).join(''));
   $('sugT').textContent = had.length ? had.join(' + ') + (isT && had.length === 1 ? ' day' : '') : isT ? 'Pick your workout' : 'What did you train?';
-  $('sugW').textContent = had.length ? (isT ? 'Done for today. Well trained.' : `Logged for ${when(k)}.`) : !isT ? `Adds a session to ${when(k)}.` : prev ? `Last time: ${days[prev[0]].join(' + ')}, ${when(prev[0])}.` : 'Your first session starts here.';
+  $('sugW').textContent = had.length ? (isT ? 'Done for today. Well trained.' : `Logged for ${when(k)}.`) : atHome ? `Home workout done ${when(k)}.` : !isT ? `Adds a session to ${when(k)}.` : prev ? `Last time: ${days[prev[0]].join(' + ')}, ${when(prev[0])}.` : 'Your first session starts here.';
   put($('pick'), MAIN.map(t => `<button class="go ${t}" data-t="${t}" aria-label="Log ${t}">${t}</button>`).join('')); $('pick').hidden = !!had.length;
   $('goBtn').hidden = !had.length; $('goBtn').textContent = had.join(' + ') + ' logged ✓';   // takes the place of the choices, so nothing jumps under the finger
   $('types').hidden = !more; $('moreBtn').textContent = more ? 'Show less' : had.length ? 'Add another session' : 'Something else';
-  put($('types'), TYPES.filter(t => had.length || !MAIN.includes(t)).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join(''));
-  const l = read('lt.last'), canUndo = l && v.sessions.some(x => x[1] === l.t && Math.abs(x[2] - l.ts) < 5);
-  $('undoRow').hidden = !canUndo; if (canUndo) $('undoBtn').setAttribute('aria-label', `Undo ${l.t}, ${when(l.k)}`);
+  put($('types'), TYPES.filter(t => had.length || !MAIN.includes(t)).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join('') + `<button class="t hw ${atHome ? 'on' : ''}" data-home="${k}" aria-pressed="${atHome}">Home workout${atHome ? ' ✓' : ''}</button>`);
+  const l = read('lt.last'), canUndo = l && (l.home ? v.home.includes(l.k) : v.sessions.some(x => x[1] === l.t && Math.abs(x[2] - l.ts) < 5));
+  $('undoRow').hidden = !canUndo; if (canUndo) $('undoBtn').setAttribute('aria-label', `Undo ${l.home ? 'Home workout' : l.t}, ${when(l.k)}`);
 
   // last week, closed at the goal: a badge until it is put away
   const lw = addDays(wk, -7), won = (weeks[lw] || 0) >= goal && localStorage.getItem('lt.closed') !== lw; $('closed').hidden = !won;
@@ -132,7 +139,7 @@ function render() {
     const box = (n, of, name, [t, up]) => `<div><b>${n}${of}</b><span>${esc(name)}</span><i class="${up}">${t}</i></div>`;
     put($('recapB'), box(c.n, `<small>/${goal}</small>`, 'sessions', df(c.n, c.before)) + (c.clean == null ? '' : box(c.clean, '<small>/7</small>', v.clean.label, df(c.clean, c.cleanBefore))) + box(c.streak, '', 'week streak', [c.streak ? 'at your goal' : 'starts at ' + goal, '']));
     $('recapD').textContent = `${nice(wk).slice(4)} to ${nice(T).slice(4)}`;
-    $('recapS').textContent = (c.n >= goal ? 'Goal reached. ' : c.n + 1 === goal ? 'One session short, and today still counts. ' : 'New week tomorrow. ') + (c.todayOpen ? 'Today is not ticked yet, so your count can still go up.' : '');
+    $('recapS').textContent = (c.n >= goal ? 'Goal reached. ' : c.n + 1 === goal ? 'One session short, and today still counts. ' : 'New week tomorrow. ') + (c.home ? `+${c.home} home workout${c.home === 1 ? '' : 's'}. ` : '') + (c.todayOpen ? 'Today is not ticked yet, so your count can still go up.' : '');
   }
 
   // week
@@ -142,7 +149,7 @@ function render() {
   $('chip').textContent = df > 0 ? `+${df} vs last week` : df < 0 ? `${-df} behind last week` : 'Same as last week'; $('chip').className = 'chip' + (df > 0 ? ' up' : '');
   const wks = n => n + (n === 1 ? ' week' : ' weeks');
   $('stNow').textContent = st.current ? `${st.current}-week streak` : 'No streak yet';
-  put($('strip'), DOW.map((n, i) => { const d = addDays(wk, i), t = days[d] || []; return `<button class="d ${t.length ? 'on' : ''} ${d === T ? 'now' : ''}" data-day="${d}" ${d > T ? 'disabled' : ''} aria-label="${nice(d)}: ${t.join(' and ') || 'no session'}">${n}<b>${t.join('<br>')}</b></button>`; }).join(''));
+  put($('strip'), DOW.map((n, i) => { const d = addDays(wk, i), t = days[d] || [], hm = v.home.includes(d); return `<button class="d ${t.length ? 'on' : ''} ${d === T ? 'now' : ''} ${hm ? 'hm' : ''}" data-day="${d}" ${d > T ? 'disabled' : ''} aria-label="${nice(d)}: ${t.join(' and ') || 'no session'}${hm ? ', home workout' : ''}">${n}<b>${t.join('<br>')}</b></button>`; }).join(''));
 
   // ate clean, priorities
   const day = v.days[T] || emptyDay(), top = emptyDay().top.map((x, i) => ({ ...x, ...(day.top || [])[i] }));
@@ -151,7 +158,7 @@ function render() {
   top.forEach((x, i) => { const r = $('topRows').children[i], [c, t] = r.children; r.classList.toggle('done', x.done); c.checked = x.done; if (document.activeElement !== t && t.value !== x.t) t.value = x.t; });
   const set = top.filter(x => x.t.trim()), ok = set.filter(x => x.done).length;
   $('topN').textContent = set.length ? `${ok} of ${set.length}` : '';
-  const trained = days[T] ? 1 : 0;   // a day without training is never held against you
+  const trained = days[T] || v.home.includes(T) ? 1 : 0;   // a day without training is never held against you
   $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + trained) / (1 + trained + set.length) * 100) + '%';
 
   // year
@@ -181,11 +188,12 @@ const toEnd = () => { $('scroll').scrollLeft = 1e5; };
 /* ---------- taps ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (b.id === 'undoBtn') { const l = read('lt.last'); if (l) unlog(l); }
+  if (b.id === 'undoBtn') { const l = read('lt.last'); if (l?.home) home(l.k, false); else if (l) unlog(l); }
   else if (b.id === 'moreBtn') { more = !more; render(); }
   else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
   else if (b.id === 'fold') { const open = $('year').hidden; $('year').hidden = !open; b.setAttribute('aria-expanded', open); if (open) { toEnd(); $('year').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
   else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }
+  else if (d.home) home(d.home, b.getAttribute('aria-pressed') !== 'true');
   else if (d.t) log(d.t);
   else if (d.day) { sel = d.day === today() ? '' : d.day; more = false; render(); if (b.closest('#strip')) $('today').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   else if (d.d) { picked = d.d; confirmDel = ''; render(); }
