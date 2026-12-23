@@ -33,6 +33,25 @@ export async function api(conf, body, ms = 25000, ctrl = new AbortController()) 
     return await r.json();
   } finally { clearTimeout(t); await lifted(); }
 }
+/**
+ * Closing the app or locking the phone: whatever still waits is sent at once, in requests the browser finishes after the page is gone.
+ * No answer is awaited and nothing leaves the waiting list, so the next open sends it again and the Sheet recognises it.
+ * waiting() gives the request bodies. Moving between our own two screens is not leaving: the next screen sends the list itself.
+ */
+export function onLeave(conf, waiting) {
+  let gone = false, link = 0;
+  document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a && a.pathname !== location.pathname) link = Date.now(); }, true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') gone = false; else leave(); });
+  addEventListener('pageshow', () => { gone = false; }); addEventListener('pagehide', leave);
+  function leave() {
+    const c = conf(); if (gone || !c || Date.now() - link < 1500) return; gone = true;
+    let room = 50000;                                // browsers allow 64 KB in all for these
+    for (const b of waiting().slice(0, 8)) {
+      const body = JSON.stringify({ key: c.key, ...b }); if ((room -= new Blob([body]).size) < 0) break;
+      try { fetch(`https://script.google.com/macros/s/${c.id}/exec`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, credentials: 'omit', keepalive: true }).catch(() => {}); } catch {}
+    }
+  }
+}
 /** Marks changes as sent and returns them in the form the Sheet expects. */
 export function take() {
   const ops = queue().slice(0, 100);

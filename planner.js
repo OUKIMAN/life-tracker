@@ -1,5 +1,5 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
-import { api, read, write, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody } from './net.js';
+import { api, read, write, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave } from './net.js';
 import { diff, apply, AREAS, defaultSettings, newDay, pack, unpack } from './merge.js';
 import { morph, confetti, weekWin, native, saveText } from './ui.js';
 import { applyOps, byDay, streaks } from './logic.js';
@@ -473,8 +473,13 @@ addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 
 /* day rollover */
 setInterval(()=>{const k=keyOf(new Date());if(k!==todayKey){todayKey=k;planOff=0;wStart=monday(new Date());renderAll();if(ready)refreshSheet()}else{rDate()}},60000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const k=keyOf(new Date());if(k!==todayKey){todayKey=k;planOff=0;wStart=monday(new Date())}renderAll();if(ready)refreshSheet()}else{saveLocal();flush()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const k=keyOf(new Date());if(k!==todayKey){todayKey=k;planOff=0;wStart=monday(new Date())}renderAll();if(ready)refreshSheet();q10try=0;q10pump()}else{saveLocal();flush()}});
 addEventListener('pagehide',saveLocal);
+// Entries are marked as sent: an undo after coming back must then reach the Sheet too. Of several ticks of one habit only the last counts.
+onLeave(()=>keyBad?null:conf,()=>{const same=o=>o.kind==='tick'?o.args.date+o.args.habit:o,out=Q10.filter((o,i)=>!(o.cancel&&!o.sent)&&!(o.kind==='tick'&&Q10.slice(i+1).some(x=>same(x)===same(o))));
+  out.forEach(o=>{o.sent=true});if(out.length)q10save();const docs=['settings',...Object.keys(S.days).map(k=>'d-'+k)].map(k=>({k,p:changes(k)})).filter(d=>d.p).slice(0,40);   // also what is on its way: that request may die with the page
+ 
+  return [...(docs.length?[{action:'plan.save',docs}]:[]),...out.map(entryBody)]});
 
 try{const c=read(SHK);if(c&&c.habits)setSheet(c,true)}catch(e){}
 renderAll();go(location.hash.slice(1)||'life',false);

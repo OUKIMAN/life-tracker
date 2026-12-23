@@ -1,6 +1,6 @@
 import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, MAIN, motivation, recap } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers } from './net.js';
+import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers, onLeave } from './net.js';
 import { buzz, native, weekWin, saveText } from './ui.js';
 
 const $ = id => document.getElementById(id);
@@ -246,6 +246,7 @@ function settleDay() { if (dayShown !== today() || (left && Date.now() - left > 
 const wake = () => { const again = Date.now() - awake < 700 && answered; if (answered && Date.now() - answered > 60000) answered = 0; fails = 0; awake = Date.now(); settleDay(); render(); if (!again) sync(); };   // coming back fires several events at once: one check is enough
 addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focus', wake); addEventListener('offline', () => status('off'));
 addEventListener('pageshow', e => { if (e.persisted) { snap = read('lt.snap') || snap; conf = read('lt.conf'); awake = 0; wake(); } });   // Safari brings back a frozen page: what it remembers may be old
+onLeave(() => snap && state !== 'bad' ? conf : null, () => { const ops = bare(take()); return ops.length ? [{ action: 'sync', ops }] : []; });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); clearTimeout(timer); } });
 setInterval(() => { if (dayShown !== today()) { settleDay(); render(); sync(); } }, 15000);
 
