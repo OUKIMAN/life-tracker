@@ -32,3 +32,16 @@ input.sw{flex:none;margin:0;width:auto;height:auto;accent-color:#a78bfa;font-siz
 .win svg{width:96px;height:96px;fill:none;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.win circle{stroke:#a78bfa;stroke-dasharray:264;animation:draw .7s .1s ease-out both}.win path{stroke:#fff;stroke-dasharray:60;animation:draw .4s .55s ease-out both}
 .win b{font-size:32px;letter-spacing:-.03em;margin-top:8px}.win span{color:#c9c5dd;font-size:15px}
 @keyframes winIn{from{transform:scale(.7);opacity:0}}@keyframes draw{from{stroke-dashoffset:264}to{stroke-dashoffset:0}}
+/* the panel behind the save status */
+html:has(dialog[open]){overflow:hidden}
+.say{width:100%;max-width:none;max-height:85vh;margin:auto 0 0;padding:0;border:0;border-top:1px solid rgba(255,255,255,.14);border-radius:26px 26px 0 0;background:#17142a;color:#f5f3ff;overflow:auto;overscroll-behavior:contain}
+.say:focus{outline:0}.say::backdrop{background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.say>div{display:grid;gap:12px;padding:22px 20px calc(18px + env(safe-area-inset-bottom))}
+.say h2{margin:0;font-size:22px;line-height:1.2;letter-spacing:-.02em}.say p{margin:0;font-size:15px;line-height:1.45;color:#c9c5dd}.say p b{color:#f5f3ff}.say p:empty{display:none}
+.say section{display:grid;gap:6px;padding:14px;border-radius:16px;background:rgba(255,255,255,.06);overflow-wrap:anywhere}.say section>b{font-size:16px}.say section p{font-size:14px}.say small{color:#a7a3bd;font-size:12px}
+.say section div,.say .end{display:flex;flex-wrap:wrap;gap:8px}.say .end{justify-content:flex-end;margin-top:4px}
+.say button{min-height:44px;padding:0 16px;border-radius:14px;background:rgba(255,255,255,.1);font-weight:600;font-size:15px;color:inherit}.say button:active{opacity:.6}.say button:disabled{opacity:.5}
+.say .main{background:linear-gradient(135deg,#a78bfa,#f472b6);color:#1b0b2e}
+.say textarea{width:100%;box-sizing:border-box;font:13px/1.4 ui-monospace,Menlo,monospace;color:inherit;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px}
+@media(min-width:640px){.say{width:440px;margin:auto;border:1px solid rgba(255,255,255,.14);border-radius:24px}}
+@media(prefers-reduced-motion:no-preference){.say{animation:say .28s cubic-bezier(.2,.8,.2,1)}@keyframes say{from{transform:translateY(28px);opacity:0}}}

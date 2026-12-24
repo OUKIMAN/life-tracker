@@ -1,8 +1,13 @@
-// Shared by both screens: redraws that keep what is on screen, and the small celebrations.
+// Shared by both screens: redraws that keep what is on screen, the small celebrations, and what the save status says.
+import { nice, keyOf, addDays } from './logic.js';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Makes el look like the given HTML by changing only what differs. Bars and rings then glide, and a tap never lands on a button that was just replaced. */
-export function morph(el, html) { const t = document.createElement('template'); t.innerHTML = html; kids(el, t.content); }
+export function morph(el, html) {
+  const t = document.createElement('template'), svg = el.namespaceURI === 'http://www.w3.org/2000/svg';
+  t.innerHTML = svg ? `<svg>${html}</svg>` : html;   // read outside an <svg>, shapes are unknown tags and nothing is drawn
+  kids(el, svg ? t.content.firstChild : t.content);
+}
 function kids(a, b) {
   const want = [...b.childNodes]; let i = 0;
   for (const n of want) {
@@ -57,5 +62,68 @@ export function native() {
   document.addEventListener('focusout', () => setTimeout(() => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) scrollTo(scrollX, scrollY); }, 60));   // iOS can leave the page shifted after the keyboard closes
   if ('switch' in HTMLInputElement.prototype) document.querySelectorAll('input[switch]').forEach(e => e.classList.replace('chk', 'sw'));
 }
-/** The words next to the dot. */
-export const saveText = (s, n) => s === 'bad' ? 'Code not accepted' : s === 'off' ? (n ? 'Offline, will save' : 'Offline') : n || s === 'busy' ? 'Syncing' : 'Saved';
+
+/* ---------- the save status ---------- */
+const FAULT = {   // next to the dot, title of the panel, what happens next
+  net: ['Offline', 'No connection', 'They leave by themselves when the connection is back.'],
+  slow: ['No answer', 'Google does not answer', 'The app keeps trying by itself.'],
+  sheet: ['Sheet problem', 'The Sheet has a problem', 'The app tries again by itself, about once a minute.'],
+  app: ['Problem', 'Something went wrong in the app', 'The app tries again by itself.'],
+  key: ['Code not accepted', 'Your code was not accepted', 'Close this, tap the status and connect again.']
+};
+const some = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** The words next to the dot, and its colour. n changes wait, bad were refused. */
+export function pill(s, n, fault, bad) {
+  if (s === 'bad') return [FAULT.key[0], 'bad'];
+  if (s === 'off') return [(FAULT[fault?.kind] || FAULT.net)[0] + (n ? `, ${n} waiting` : ''), /sheet|app/.test(fault?.kind) ? 'bad' : 'off'];
+  return n || s === 'busy' ? ['Syncing', 'busy'] : bad ? [bad + ' not saved', 'bad'] : ['Saved', ''];
+}
+/** For a message in passing. */
+export const faultText = f => f.why || { net: 'No connection.', slow: 'Google did not answer in time.', sheet: 'The Sheet could not take it just now.' }[f.kind] || 'Something went wrong in the app.';
+const clock = t => { const d = new Date(t), k = keyOf(d), T = keyOf(new Date()); return (k === T ? '' : k === addDays(T, -1) ? 'yesterday ' : nice(k) + ' ') + d.toTimeString().slice(0, 5); };
+const onDay = k => /^\d{4}-\d\d-\d\d$/.test(k) ? nice(k) : 'unknown day';
+const PARTS = { dump: 'Clear your head', top: 'priorities', todos: 'to-dos', blocks: 'time blocks', plan: 'time blocks', water: 'water', sleep: 'sleep', mood: 'mood', energy: 'energy', line: 'one line a day', rit: 'rituals', minDay: 'minimum day', focusSec: 'focus time', ateWell: 'ate clean', goals: 'goals', areas: 'life areas', book: 'book', look: 'pictures' };
+/** A change in words. It comes from Today (type), from the planner's buttons (kind), or is a planner day (p). */
+export function inWords(x) {
+  if (x.type) { const d = onDay(x.k), i = 'Priority ' + (x.i + 1); return { log: `${x.t}, ${d}`, unlog: `Removing ${x.t}, ${d}`, home: `Home workout ${x.v ? 'added' : 'removed'}, ${d}`, well: `Ate clean ${x.v ? 'ticked' : 'unticked'}, ${d}`, top: x.f === 't' ? `${i}, ${d}: “${x.v}”` : `${i} ${x.v ? 'done' : 'not done'}, ${d}` }[x.type] || `A change, ${d}`; }
+  if (x.kind) { const a = x.args || {}, d = onDay(a.date); return (x.undo ? 'Removing ' : '') + (x.kind === 'tick' ? `${a.habit} ${a.on ? 'ticked' : 'unticked'}, ${d}` : x.kind === 'study' ? `${a.course}, ${a.hours} h, ${d}` : `${String(x.label || x.kind).replace(/ \(.*\)$/, '')}, ${d}`); }
+  const p = x.p || {}, parts = [...new Set(['set', 'map', 'list'].flatMap(g => Object.keys(p[g] || {})).concat(p.top ? 'top' : []).map(f => PARTS[f]).filter(Boolean))];
+  return `${x.k === 'settings' ? 'Goals and settings' : onDay(String(x.k).slice(2))}${parts.length ? ': ' + parts.join(', ') : ''}`;
+}
+const asText = x => { const { key, why, held, ...raw } = x; return `Life Tracker, not saved\n${inWords(x)}\nReason: ${reason(why)}\n${JSON.stringify(raw)}`; };
+const reason = w => w ? w[0].toUpperCase() + w.slice(1).replace(/([^.?!])$/, '$1.') : 'The reason was not kept.';
+const safe = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+let redraw = null, shut = () => {};
+/** The panel shows what is true now, also while it is open. */
+export const panelNow = () => redraw?.();
+/** Behind the status: how many changes wait and since when, why, and every refused change. get() gives the facts; act = { now, again, forget }. */
+export function statusPanel(get, act) {
+  if (document.querySelector('.say[open]')) return;
+  shut();                                                                    // closed with Esc a moment ago
+  const d = document.createElement('dialog'), close = shut = () => { if (!d.isConnected) return; if (d.open) d.close(); d.remove(); redraw = null; };   // the browser's own 'close' message can come late, after the next tap
+  let busy = false, sure = '', text = '', note = ''; d.className = 'say'; d.tabIndex = -1; d.setAttribute('aria-label', 'Save status');
+  redraw = () => {
+    const { n, since, fault, bad } = get(), F = fault && (FAULT[fault.kind] || FAULT.app);
+    morph(d, `<div><h2>${F ? F[1] : n ? `Sending ${some(n, 'change')}` : bad.length ? `${some(bad.length, 'change')} not saved` : 'Everything is saved'}</h2>` +
+      (F && fault.why ? `<p><b>${safe(fault.why)}</b></p>` : F && fault.kind === 'sheet' ? '<p><b>Google answered, but the Sheet could not take it just now.</b></p>' : '') +
+      (n ? `<p>${some(n, 'change')} ${n === 1 ? 'waits' : 'wait'} on this device${since ? `, ${n === 1 ? '' : 'the oldest '}since ${clock(since)}` : ''}. ${F ? n === 1 ? F[2].replace('They leave by themselves', 'It leaves by itself') : F[2] : ''}</p>` : F ? '<p>Nothing waits on this device. You see the last copy of your Sheet.</p>' : '') +
+      (bad.length ? `<p>${F || n ? `${some(bad.length, 'change')} ${bad.length === 1 ? 'was' : 'were'} refused by the Sheet. ` : ''}Kept on this device until you send ${bad.length === 1 ? 'it' : 'them'} again or remove ${bad.length === 1 ? 'it' : 'them'}.</p>` : '') +
+      bad.map(x => `<section><b>${safe(inWords(x))}</b><p>${safe(reason(x.why))}${x.held ? ` <small>Refused ${clock(x.held)}</small>` : ''}</p><div><button data-x="again" data-k="${safe(x.key)}">Try again</button><button data-x="copy" data-k="${safe(x.key)}">Copy</button><button data-x="drop" data-k="${safe(x.key)}">${sure === x.key ? 'Tap again to remove' : 'Remove'}</button></div>${text === x.key ? `<textarea readonly rows="4" aria-label="Text of the change">${safe(asText(x))}</textarea>` : ''}</section>`).join('') +
+      `<p role="status">${safe(note)}</p><div class="end"><button data-x="close">Close</button>${F || n ? `<button data-x="now" class="main" ${busy ? 'disabled' : ''}>${busy ? 'Trying' : 'Try now'}</button>` : ''}</div></div>`);
+  };
+  d.addEventListener('click', async e => {
+    if (e.target === d) return close();                                      // beside the panel
+    const b = e.target.closest('[data-x]'), a = b?.dataset.x, x = b && get().bad.find(y => y.key === b.dataset.k); if (!b) return; note = '';
+    if (a !== 'drop') sure = '';
+    if (a === 'close') return close();
+    if (a === 'now') { busy = true; redraw?.(); try { await act.now(); } finally { busy = false; } }
+    else if (!x) { }
+    else if (a === 'copy') { try { await navigator.clipboard.writeText(asText(x)); text = ''; note = 'Copied.'; } catch { text = x.key; note = 'This browser did not allow copying. Select the text and copy it.'; } }
+    else if (a === 'drop' && sure !== x.key) sure = x.key;
+    else { sure = ''; if (await (a === 'again' ? act.again(x) : act.forget(x)) === false) note = 'Your planner is open in another tab. Do this from there.'; else if (a === 'drop') note = 'Removed.'; }
+    redraw?.();
+  });
+  d.addEventListener('close', close);                                        // Esc, or the back gesture
+  document.body.appendChild(d); redraw(); d.showModal(); d.focus();         // the panel itself, so no button looks chosen
+}

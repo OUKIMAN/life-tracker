@@ -81,14 +81,20 @@ export const scene = (look, g, id, label = '') => `<svg class="gscene ${look}" v
 export const finished = (look, i, id, sizes = SIZES) => { const of = sizes[Math.min(i, sizes.length - 1)]; return scene(look, { n: of, of, p: 1, full: i }, id + 'f' + i); };
 export const UNIT = { tree: ['leaf', 'leaves'], jar: ['drop', 'drops'], moon: ['sliver of light', 'slivers of light'], tower: ['window', 'windows'], stars: ['star', 'stars'], meadow: ['flower', 'flowers'], rocket: ['step', 'steps'], mountain: ['step', 'steps'] };
 
-/** What goes together in your own days. Needs 6 days on each side and a clear gap, so chance does not pass for advice. */
-export function insights(days, facts, need = 6) {
-  const out = [], avg = a => a.reduce((x, y) => x + y, 0) / a.length;
-  for (const [key, word] of [['mood', 'Mood'], ['energy', 'Energy']]) for (const x of facts) {
+/** Rated days before a real link of one mood point shows in most cases. */
+export const CLEAR = 84;
+/**
+ * What goes with your better days. Mood only: ten days on each side, a gap of 0.4 or more, and that gap over 3.3 times its own uncertainty (Welch's t).
+ * On days where nothing is linked this stays quiet, as long as it is asked once a month and not every day: more looks find more luck.
+ */
+export function insights(days, facts, need = 10) {
+  const out = [], sum = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return [m, a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1) / a.length]; };
+  for (const x of facts) {
     const on = [], off = [];
-    for (const k in days) { const v = days[k][key], t = x.on(k); if (v && t != null) (t ? on : off).push(v); }
+    for (const k in days) { const v = days[k].mood, t = x.on(k); if (v && t != null) (t ? on : off).push(v); }
     if (on.length < need || off.length < need) continue;
-    const a = avg(on), b = avg(off); if (Math.abs(a - b) >= .4) out.push({ word, name: x.name, a, b, n: on.length + off.length });
+    const [a, va] = sum(on), [b, vb] = sum(off), gap = Math.abs(a - b);
+    if (gap >= .4 && gap > 3.3 * Math.sqrt(va + vb)) out.push({ word: 'Mood', name: x.name, a, b, n: on.length + off.length });
   }
   return out.sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b)).slice(0, 3);
 }

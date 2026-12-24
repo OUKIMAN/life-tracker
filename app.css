@@ -9,7 +9,7 @@ button,input{font:inherit;color:inherit}button{border:0;background:none;padding:
 :focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
 .ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 [data-ic]{display:inline-flex;align-items:center;gap:8px}
-.top{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);font-weight:600;padding:0 2px}#sync{margin-left:auto}
+.top{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);font-weight:600;padding:0 2px;white-space:nowrap}#date{min-width:0;overflow:hidden;text-overflow:ellipsis}#sync{margin-left:auto;flex:none}
 .top em{font-style:normal;color:#1b0b2e;background:#fbbf24;border-radius:99px;padding:2px 8px;font-size:11px;margin-left:6px}
 #sync{display:flex;align-items:center;gap:6px;min-height:32px;font-weight:400}#sync i{width:7px;height:7px;border-radius:50%;background:var(--ok);transition:background .2s}
 #sync.busy i{background:#a78bfa;animation:pulse 1s infinite}#sync.off i{background:#fbbf24}#sync.bad i{background:var(--bad)}@keyframes pulse{50%{opacity:.3}}

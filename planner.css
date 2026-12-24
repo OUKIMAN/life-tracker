@@ -148,7 +148,7 @@ a.btn{text-decoration:none;color:inherit}
 .ch{position:sticky;top:0;z-index:2;background:rgba(20,16,36,.95);text-align:center;padding:8px 2px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--mut);border-bottom:1px solid var(--line)}
 .ch b{display:block;font-size:18px;letter-spacing:-.02em;color:var(--ink)}
 .ch.now b{color:var(--a1)}
-.hours{position:relative}
+.hours,.calin>.ch:first-child{position:sticky;left:0;z-index:2;background:#141024}.calin>.ch:first-child{z-index:3}
 .hours div{height:44px;font-size:10px;color:var(--dim);text-align:right;padding-right:6px;transform:translateY(-6px)}
 .dcol{position:relative;border-left:1px solid rgba(255,255,255,.05);background-image:repeating-linear-gradient(to bottom,rgba(255,255,255,.05) 0 1px,transparent 1px 44px)}
 .dcol.now{background-color:rgba(167,139,250,.04)}
@@ -159,6 +159,7 @@ a.btn{text-decoration:none;color:inherit}
 .stat{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:14px}
 .stat .big{font-size:34px}
 .stat p{margin:6px 0 0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.stat span{display:block;margin-top:2px;font-size:12px;color:var(--mut)}
 @media(max-width:780px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:span 2}}
 /* 2027 */
 .areas{display:flex;flex-direction:column;gap:10px}

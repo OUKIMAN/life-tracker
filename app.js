@@ -1,7 +1,7 @@
-import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, MAIN, motivation, recap } from './logic.js';
+import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers, onLeave } from './net.js';
-import { buzz, native, weekWin, saveText } from './ui.js';
+import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget } from './net.js';
+import { buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -11,7 +11,8 @@ const put = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
 /* ---------- saved on this device ----------
  * lt.conf   connection code         lt.snap   last copy of the Sheet
  * lt.last   what Undo takes back    lt.q.*    changes not confirmed by the Sheet yet, one key each,
- *                                             so two open tabs can never overwrite each other's */
+ *                                             so two open tabs can never overwrite each other's
+ *                                   lt.bad.*  changes the Sheet refused, with the reason */
 let conf = read('lt.conf'), snap = read('lt.snap');
 let sel = '', more = false, picked = '', confirmDel = '', shown = null, seq = 0;
 const today = () => keyOf(new Date());
@@ -59,10 +60,17 @@ const when = k => k === today() ? 'today' : k === addDays(today(), -1) ? 'yester
 /* ---------- sync ---------- */
 let running = false, again = false, fails = 0, timer = 0, state = 'busy', flight = null, awake = Date.now();
 let answered = 0;                                    // when the Sheet last replied: before that, "Saved" would be a guess
+let fault = null, planFault = null;                   // why the last try failed: ours, and the planner changes we send for it
+const KEY = new Failed('key'), trouble = () => state === 'off' ? fault : state === 'bad' ? KEY : planFault;
 function status(s = state) {
-  state = s; const n = unsent(), word = saveText(s === 'busy' && answered ? 'ok' : s, n);
-  $('sync').className = word === 'Saved' ? '' : word === 'Syncing' ? 'busy' : s; $('syncT').textContent = word + (s === 'bad' ? '. Reconnect' : '');
+  state = s; const f = trouble(), [word, dot] = pill(s === 'bad' ? s : f ? 'off' : s === 'busy' && answered ? 'ok' : s, unsent(), f, refused().length);
+  $('sync').className = dot; $('syncT').textContent = word + (s === 'bad' ? '. Reconnect' : ''); panelNow();
 }
+const panel = () => statusPanel(() => ({ n: unsent(), since: waitingSince(), fault: trouble(), bad: refused() }), {
+  now: async () => { fails = 0; await sync(); while (running) await new Promise(r => setTimeout(r, 100)); },
+  again: async x => { const done = await sendAgain(x); render(); sync(); return done; },
+  forget: async x => { const done = await forget(x); render(); return done; }
+});
 /** Only one tab talks to the Sheet at a time. */
 async function sync() {
   if (!conf || !snap) return;
@@ -76,7 +84,7 @@ async function sync() {
     if (navigator.locks) await navigator.locks.request('lt-sync', { ifAvailable: true }, async l => { if (l) await turn(); else again = true; });
     else await turn();
     fails = 0;
-  } catch { if (flight?.yielded) again = true; else { fails++; status('off'); } }
+  } catch (e) { if (flight?.yielded) again = true; else { fails++; fault = asFault(e); status('off'); } }
   flight = null;
   running = false;
   if (state === 'bad') return;
@@ -85,20 +93,24 @@ async function sync() {
   else if (document.visibilityState === 'visible') timer = setTimeout(sync, Date.now() - awake < 180000 ? 10000 : 30000);
 }
 let took = '';
-const turn = async () => { await exchange(); if (state !== 'bad') { await leftovers(conf); if (state === 'ok') { render(); status(); } } };
+const turn = async () => {
+  await exchange(); if (state === 'bad') return;
+  try { await leftovers(conf); planFault = null; } catch (e) { planFault = asFault(e); throw e; }
+  if (state === 'ok') { snap = read('lt.snap') || snap; render(); status(); }   // what was just sent is in the saved copy already
+};
 async function exchange() {
-  status('busy');
+  if (!fault) status('busy');                        // after a failure its reason stays up until the Sheet answers, instead of a flash of "Saved"
   const ops = take(), t0 = Date.now(), ctrl = new AbortController();
   flight = { check: !ops.length, at: t0, ctrl };
   const r = await api(conf, ops.length ? { action: 'sync', ops: bare(ops) } : { action: 'load' }, ops.length ? 25000 : 12000, ctrl);
   took = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.error === 'key') { status('bad'); return; }
-  if (!r.ok) throw new Error(r.error);
-  answered = Date.now();
+  if (!r.ok) throw new Failed('sheet', r.why);
+  answered = Date.now(); fault = null;
   const { results = [], ...fresh } = r;
   if (!snap || fresh.now >= snap.now) { snap = fresh; write('lt.snap', snap); }
   for (const why of settle(ops, results)) toast('One change could not be saved: ' + why);
-  if (queue().length) again = true;
+  if (queue().some(o => !ops.some(x => x.id === o.id))) again = true;   // made meanwhile. One this request could not place waits for the next regular check, or the app would ask without pause
   render(); status(again ? 'busy' : 'ok');
 }
 
@@ -110,10 +122,10 @@ function render() {
   $('connect').hidden = !!(conf && snap); $('app').hidden = !(conf && snap);
   if (!conf || !snap) { $('syncT').textContent = 'Not connected'; $('sync').className = 'off'; return; }
   const v = view(), T = today(), days = byDay(v.sessions), goal = v.goal, wk = monday(T);
-  const weeks = weekCounts(v.sessions), done = weeks[wk] || 0, st = streaks(v.sessions, goal, T), h = new Date().getHours();
+  const weeks = weekCounts(v.sessions), done = weeks[wk] || 0, st = streaks(v.sessions, goal, T);
   $('testTag').hidden = !v.test;
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  $('hello').textContent = (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (v.name ? ', ' + v.name : '');
+  $('hello').textContent = greeting(new Date().getHours()) + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
 
   // today's session: the choice is always yours
@@ -192,7 +204,7 @@ document.addEventListener('click', e => {
   else if (b.id === 'moreBtn') { more = !more; render(); }
   else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
   else if (b.id === 'fold') { const open = $('year').hidden; $('year').hidden = !open; b.setAttribute('aria-expanded', open); if (open) { toEnd(); $('year').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
-  else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }
+  else if (b.id === 'sync') { if (state === 'bad') { conf = null; render(); } else if (trouble() || unsent() || refused().length) panel(); else { if (took) toast(`Last answer from Google took ${took} s`); sync(); } }
   else if (d.home) home(d.home, b.getAttribute('aria-pressed') !== 'true');
   else if (d.t) log(d.t);
   else if (d.day) { sel = d.day === today() ? '' : d.day; more = false; render(); if (b.closest('#strip')) $('today').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -244,7 +256,7 @@ let dayShown = today(), left = 0;
 /** A new day, or back after a while: forget the picked day, so a tap never lands on the wrong date. */
 function settleDay() { if (dayShown !== today() || (left && Date.now() - left > 900000)) { dayShown = today(); sel = picked = confirmDel = ''; more = false; } left = 0; }
 const wake = () => { const again = Date.now() - awake < 700 && answered; if (answered && Date.now() - answered > 60000) answered = 0; fails = 0; awake = Date.now(); settleDay(); render(); if (!again) sync(); };   // coming back fires several events at once: one check is enough
-addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focus', wake); addEventListener('offline', () => status('off'));
+addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focus', wake); addEventListener('offline', () => { fault = new Failed('net'); status('off'); });
 addEventListener('pageshow', e => { if (e.persisted) { snap = read('lt.snap') || snap; conf = read('lt.conf'); awake = 0; wake(); } });   // Safari brings back a frozen page: what it remembers may be old
 onLeave(() => snap && state !== 'bad' ? conf : null, () => { const ops = bare(take()); return ops.length ? [{ action: 'sync', ops }] : []; });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); clearTimeout(timer); } });

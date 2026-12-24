@@ -18,21 +18,42 @@ const lifted = async () => { while (down && Date.now() - down < 3000) await new 
 export function autoUpdate() {
   if (!('serviceWorker' in navigator)) return;
   const sw = navigator.serviceWorker, had = !!sw.controller; let reg, asked = Date.now(), due = false;
-  const swap = () => { if (!due) return; const a = document.activeElement; if (down || (document.visibilityState === 'visible' && Date.now() - touched < 4000) || document.querySelector('#modal.open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && document.visibilityState === 'visible')) return void setTimeout(swap, 500); due = false; location.reload(); };
+  const swap = () => { if (!due) return; const a = document.activeElement; if (down || (document.visibilityState === 'visible' && Date.now() - touched < 4000) || document.querySelector('#modal.open,dialog[open]') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && document.visibilityState === 'visible')) return void setTimeout(swap, 500); due = false; location.reload(); };
   sw.addEventListener('controllerchange', () => { if (had) { due = true; swap(); } });
   sw.register('sw.js', { updateViaCache: 'none' }).then(r => { reg = r; }).catch(() => {});
   const look = () => { if (reg && document.visibilityState === 'visible' && Date.now() - asked > 20000) { asked = Date.now(); reg.update().catch(() => {}); } };
   addEventListener('focus', look); document.addEventListener('visibilitychange', look); setInterval(look, 600000);
 }
 
+/** Why a request did not work. 'net': no connection. 'slow': Google can be reached but gave no usable answer. 'sheet': the script answered, but the Sheet could not take it. 'app': a fault of ours. */
+export class Failed extends Error { constructor(kind, why = '') { super(why || kind); this.kind = kind; this.why = why; } }
+export const asFault = e => e instanceof Failed ? e : new Failed('app', String(e?.message || e || ''));
+/** Google's own error page looks like a lost connection to a web page: the browser hides both. One empty request tells them apart. */
+const reachable = () => navigator.onLine === false ? Promise.resolve(false) : fetch('https://script.google.com/generate_204', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout?.(5000) }).then(() => true, () => false);
 /** One request. Every change carries its own id, so giving up and sending again is always safe. */
 export async function api(conf, body, ms = 25000, ctrl = new AbortController()) {
-  const t = setTimeout(() => ctrl.abort(), ms);
+  let late = false; const t = setTimeout(() => { late = true; ctrl.abort(); }, ms);
   try {
     const r = await fetch(`https://script.google.com/macros/s/${conf.id}/exec`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: conf.key, ...body }), signal: ctrl.signal, credentials: 'omit' });
     return await r.json();
+  } catch (e) {
+    if (late) throw new Failed('slow');
+    if (ctrl.signal.aborted) throw e;                // our own doing: a change goes first
+    throw e instanceof SyntaxError || await reachable() ? new Failed('slow', 'Google can be reached, but it gave no answer to this request.') : new Failed('net');
   } finally { clearTimeout(t); await lifted(); }
 }
+
+/* ---------- changes the Sheet refused: kept on this device, with the reason, until they are sent again or removed by hand ---------- */
+const BAD = 'lt.bad.';
+/** False when this device has no room left: then the change has to stay on the waiting list. */
+export const hold = (id, change, why) => { try { write(BAD + id, { ...change, why, held: Date.now() }); return true; } catch { return false; } };
+export const release = id => localStorage.removeItem(BAD + id);
+export const refused = () => Object.keys(localStorage).filter(k => k.startsWith(BAD)).sort().map(k => { const o = read(k); return o && typeof o === 'object' ? { ...o, key: k.slice(BAD.length) } : null; }).filter(Boolean);
+/** The very change the Sheet refused for this day. It is not sent again by itself, only when the day changes or on request. */
+export const isHeld = (k, p) => { const x = read(BAD + k); return !!x && JSON.stringify(x.p) === JSON.stringify(p); };
+export const plainChange = ({ key, why, held, ...change }) => change;
+/** When the oldest change that still waits was made. 0 when none waits. lt.since holds the planner days. */
+export const waitingSince = () => { const t = [...queue().map(o => parseInt(o.id, 10)), ...planQueue().map(o => parseInt(o.n, 10)), ...Object.values(read('lt.since') || {})].filter(x => x > 0); return t.length ? Math.min(...t) : 0; };
 /**
  * Closing the app or locking the phone: whatever still waits is sent at once, in requests the browser finishes after the page is gone.
  * No answer is awaited and nothing leaves the waiting list, so the next open sends it again and the Sheet recognises it.
@@ -64,7 +85,7 @@ export function settle(ops, results = []) {
   for (const x of results) {
     const op = ops.find(o => o.id === x.id);
     if (!op) continue;
-    if (x.st === 'bad') { write('lt.bad.' + op.id, op); bad.push(x.why); }
+    if (x.st === 'bad') { if (!hold(op.id, op, x.why)) continue; bad.push(x.why); }
     const l = read('lt.last');
     if (x.st === 'dup' && l && l.ts === op.ts) write('lt.last', { ...l, ts: x.ts });
     localStorage.removeItem(Q + op.id);
@@ -81,23 +102,38 @@ export const asOps = list => list.map(o => { const a = o.args || {}; return o.ki
 /** The Sheet confirmed a planner entry: the quick view's saved copy gets it too, instead of waiting for the next check. */
 export function intoSnap(o) { const s = read('lt.snap'), ops = asOps([o]); if (s && ops.length) write('lt.snap', applyOps(s, ops)); }
 export const entryBody = o => ({ ...(o.kind === 'tick' || o.kind === 'study' ? { ...o.args, action: 'plan.' + o.kind } : { action: 'plan.entry', kind: o.kind, args: o.args, ...(o.undo ? { undo: true } : {}) }), cid: o.cid });
-let stuck = false;
 /** Leaving the planner right after a tap used to leave that tap waiting until the planner was opened again. The quick view now sends it, unless a planner is open and does so itself. */
 export async function leftovers(conf) {
-  if (stuck || !navigator.locks || !(+localStorage.getItem('lt.pwait'))) return;
+  if (!navigator.locks || !(+localStorage.getItem('lt.pwait'))) return;
   await navigator.locks.request('lt-planner', { ifAvailable: true }, async free => {
     if (!free) return;
-    const ask = async b => { const r = await api(conf, b); if (!r.ok && r.error !== 'refused') throw new Error(r.error); return r; };
-    for (const o of planQueue()) { o.sent = true; write(P + o.n, o); const r = await ask(entryBody(o)); localStorage.removeItem(P + o.n); if (r.ok) intoSnap(o); }
+    const ask = async b => { const r = await api(conf, b); if (!r.ok && r.error !== 'refused') throw new Failed('sheet', r.why); return r; };
+    let left = 0;                                    // refused, and this device has no room to set them apart
+    for (const o of planQueue()) { o.sent = true; write(P + o.n, o); const r = await ask(entryBody(o)); if (r.ok) intoSnap(o); else if (!hold(o.n, o, r.why)) { left++; continue; } localStorage.removeItem(P + o.n); }
     const S = read('lt.plan'), docs = []; if (S?.settings) {
       const base = S.base = S.base || {}, get = k => k === 'settings' ? S.settings : S.days[k.slice(2)];
-      for (const k of ['settings', ...Object.keys(S.days || {}).map(d => 'd-' + d)]) { const p = diff(base[k] || {}, get(k), blankOf(k)); if (p) docs.push({ k, p }); }
+      for (const k of ['settings', ...Object.keys(S.days || {}).map(d => 'd-' + d)]) { const p = diff(base[k] || {}, get(k), blankOf(k)); if (p && !isHeld(k, p)) docs.push({ k, p }); }
+      let size = 40;
       while (docs.length) {
-        const r = await ask({ action: 'plan.save', docs: docs.splice(0, 40) }); if (!r.ok) { stuck = true; return; }
-        for (const [k, , j] of r.store) { base[k] = JSON.parse(j); const o = apply({ ...blankOf(k), ...base[k] }, null); if (k === 'settings') S.settings = o; else S.days[k.slice(2)] = o; }
+        const part = docs.splice(0, size), r = await ask({ action: 'plan.save', docs: part });
+        if (!r.ok) { if (part.length > 1) { docs.unshift(...part); size = 1; } else if (!hold(part[0].k, part[0], r.why)) left++; continue; }   // one day it cannot take must not hold back the others
+        for (const [k, , j] of r.store) { release(k); base[k] = JSON.parse(j); const o = apply({ ...blankOf(k), ...base[k] }, null); if (k === 'settings') S.settings = o; else S.days[k.slice(2)] = o; }
         write('lt.plan', pack(S, ''));
       }
     }
-    localStorage.setItem('lt.pwait', '0');
+    localStorage.setItem('lt.pwait', String(left)); if (!left) localStorage.removeItem('lt.since');
   });
+}
+/** Today's part of the panel. A planner open elsewhere keeps its own list, so it has to do this itself: then the answer is false. */
+export const noPlanner = fn => navigator.locks ? navigator.locks.request('lt-planner', { ifAvailable: true }, async free => { if (!free) return false; await fn(); return true; }) : Promise.resolve(false);
+/** Back on the waiting list. Today sends it with everything else. */
+export async function sendAgain(x) {
+  const o = plainChange(x);                          // its place is freed first: a full device has no room for both
+  if (x.type) { release(x.key); write(Q + o.id, o); return true; }
+  return noPlanner(() => { release(x.key); if (x.kind) write(P + o.n, o); localStorage.setItem('lt.pwait', String((+localStorage.getItem('lt.pwait') || 0) + 1)); });
+}
+/** Removed for good. For a planner day this device then shows what the Sheet has. */
+export async function forget(x) {
+  if (x.p && !await noPlanner(() => { const S = read('lt.plan'); if (!S?.settings) return; const b = (S.base || {})[x.k]; if (x.k === 'settings') S.settings = apply({ ...blankOf(x.k), ...b }, null); else if (b) S.days[x.k.slice(2)] = apply({ ...blankOf(x.k), ...b }, null); else delete S.days[x.k.slice(2)]; write('lt.plan', pack(S, '')); })) return false;
+  release(x.key); return true;
 }

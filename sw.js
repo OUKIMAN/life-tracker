@@ -1,5 +1,5 @@
 // Opens the app from this device. A new release is fetched in the background, then the page switches to it.
-const VERSION = '7c27c0d4a1c7';
+const VERSION = 'ca955b734e72';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'logic.js', 'icons.js', 'net.js', 'merge.js', 'ui.js', 'grow.js', 'native.css', 'planner.html', 'planner.css', 'planner.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open('lt-' + VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {

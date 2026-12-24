@@ -10,6 +10,8 @@ export const addDays = (k, n) => { const d = parse(k); d.setDate(d.getDate() + n
 export const dow = k => (parse(k).getDay() + 6) % 7;
 export const monday = k => addDays(k, -dow(k));
 export const nice = k => { const d = parse(k); return DOW[dow(k)] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; };
+/** One greeting for every screen. */
+export const greeting = h => h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 export const emptyDay = () => ({ well: false, top: [0, 1, 2].map(() => ({ t: '', done: false })) });
 
 /** The saved copy with every waiting change on top: what the screen shows. */
