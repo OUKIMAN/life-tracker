@@ -171,7 +171,7 @@ function render() {
   const set = top.filter(x => x.t.trim()), ok = set.filter(x => x.done).length;
   $('topN').textContent = set.length ? `${ok} of ${set.length}` : '';
   const trained = days[T] || v.home.includes(T) ? 1 : 0;   // a day without training is never held against you
-  $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + trained) / (1 + trained + set.length) * 100) + '%';
+  $('pct').textContent = Math.round(((day.well ? 1 : 0) + ok + trained) / (1 + trained + Math.max(set.length, 1)) * 100) + '%';   // no priorities yet: choosing one is still open
 
   // year
   const from = addDays(wk, -52 * 7); let cells = '', months = '', m = -1, n = 0;
