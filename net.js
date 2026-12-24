@@ -1,6 +1,6 @@
 // Talking to the Sheet, and the waiting list of quick-view changes. Used by both screens.
 import { applyOps } from './logic.js';
-import { diff, apply, blankOf, pack } from './merge.js';
+import { changed, ready, land, unsend, drop, pack, unpack } from './merge.js';
 export const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 export const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 export const Q = 'lt.q.';
@@ -56,7 +56,7 @@ export const plainChange = ({ key, why, held, ...change }) => change;
 export const waitingSince = () => { const t = [...queue().map(o => parseInt(o.id, 10)), ...planQueue().map(o => parseInt(o.n, 10)), ...Object.values(read('lt.since') || {})].filter(x => x > 0); return t.length ? Math.min(...t) : 0; };
 /**
  * Closing the app or locking the phone: whatever still waits is sent at once, in requests the browser finishes after the page is gone.
- * No answer is awaited and nothing leaves the waiting list, so the next open sends it again and the Sheet recognises it.
+ * No answer is awaited and nothing leaves the waiting list, so the next open sends it again. The Sheet recognises it by its number or by the time it was made, and keeps what is newer.
  * waiting() gives the request bodies. Moving between our own two screens is not leaving: the next screen sends the list itself.
  */
 export function onLeave(conf, waiting) {
@@ -109,16 +109,15 @@ export async function leftovers(conf) {
     if (!free) return;
     const ask = async b => { const r = await api(conf, b); if (!r.ok && r.error !== 'refused') throw new Failed('sheet', r.why); return r; };
     let left = 0;                                    // refused, and this device has no room to set them apart
-    for (const o of planQueue()) { o.sent = true; write(P + o.n, o); const r = await ask(entryBody(o)); if (r.ok) intoSnap(o); else if (!hold(o.n, o, r.why)) { left++; continue; } localStorage.removeItem(P + o.n); }
-    const S = read('lt.plan'), docs = []; if (S?.settings) {
-      const base = S.base = S.base || {}, get = k => k === 'settings' ? S.settings : S.days[k.slice(2)];
-      for (const k of ['settings', ...Object.keys(S.days || {}).map(d => 'd-' + d)]) { const p = diff(base[k] || {}, get(k), blankOf(k)); if (p && !isHeld(k, p)) docs.push({ k, p }); }
-      let size = 40;
+    for (const o of planQueue()) { o.sent = true; write(P + o.n, o); const r = await ask(entryBody(o)); if (r.ok) { if (!r.older) intoSnap(o); } else if (!hold(o.n, o, r.why)) { left++; continue; } localStorage.removeItem(P + o.n); }
+    const S = read('lt.plan'), docs = [], keep = () => { try { write('lt.plan', pack(S, '')); } catch {} }; if (S?.settings) {   // no room to keep it: then the same is sent once more, and the Sheet knows it
+      unpack(S); for (const k of ['settings', ...Object.keys(S.days).map(d => 'd-' + d)]) { const p = changed(S, k); if (p && !isHeld(k, p)) docs.push(ready(S, k)); }
+      let size = 40; if (docs.length) keep();        // from here on they count as sent
       while (docs.length) {
         const part = docs.splice(0, size), r = await ask({ action: 'plan.save', docs: part });
-        if (!r.ok) { if (part.length > 1) { docs.unshift(...part); size = 1; } else if (!hold(part[0].k, part[0], r.why)) left++; continue; }   // one day it cannot take must not hold back the others
-        for (const [k, , j] of r.store) { release(k); base[k] = JSON.parse(j); const o = apply({ ...blankOf(k), ...base[k] }, null); if (k === 'settings') S.settings = o; else S.days[k.slice(2)] = o; }
-        write('lt.plan', pack(S, ''));
+        if (!r.ok) { if (part.length > 1) { docs.unshift(...part); size = 1; } else { const [{ k }] = part; unsend(S, k); const p = changed(S, k); if (!p) release(k); else if (!hold(k, { k, p }, r.why)) left++; keep(); } continue; }   // one day it cannot take must not hold back the others
+        for (const [k, , j] of r.store) { release(k); land(S, k, JSON.parse(j), part.find(d => d.k === k)); }
+        keep();
       }
     }
     localStorage.setItem('lt.pwait', String(left)); if (!left) localStorage.removeItem('lt.since');
@@ -134,6 +133,6 @@ export async function sendAgain(x) {
 }
 /** Removed for good. For a planner day this device then shows what the Sheet has. */
 export async function forget(x) {
-  if (x.p && !await noPlanner(() => { const S = read('lt.plan'); if (!S?.settings) return; const b = (S.base || {})[x.k]; if (x.k === 'settings') S.settings = apply({ ...blankOf(x.k), ...b }, null); else if (b) S.days[x.k.slice(2)] = apply({ ...blankOf(x.k), ...b }, null); else delete S.days[x.k.slice(2)]; write('lt.plan', pack(S, '')); })) return false;
+  if (x.p && !await noPlanner(() => { const S = read('lt.plan'); if (S?.settings) { drop(unpack(S), x.k); write('lt.plan', pack(S, '')); } })) return false;
   release(x.key); return true;
 }

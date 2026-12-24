@@ -1,6 +1,6 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
 import { api, read, write, Q, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave, Failed, asFault, hold, release, refused, isHeld, plainChange, waitingSince } from './net.js';
-import { diff, apply, AREAS, defaultSettings, newDay, pack, unpack } from './merge.js';
+import { diff, AREAS, defaultSettings, newDay, pack, unpack, changed, stamp, tap, ready, land, unsend, drop, join } from './merge.js';
 import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNow } from './ui.js';
 import { applyOps, byDay, streaks, greeting } from './logic.js';
 import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights, CLEAR } from './grow.js';
@@ -40,9 +40,10 @@ const T=()=>day(todayKey);let planOff=0;const pKey=()=>planOff?keyOf(addDays(par
 
 /* ---------- saving & sync ---------- */
 const dirty=new Set();let pTimer=0;
-function persist(){clearTimeout(pTimer);pTimer=setTimeout(()=>{try{saveLocal()}catch(e){}flush()},350)}
-function touchDay(k=todayKey){day(k)._t=Date.now();dirty.add('d-'+k);persist()}
-function touchSet(){S.settings._t=Date.now();dirty.add('settings');persist()}
+function persist(){clearTimeout(pTimer);pTimer=setTimeout(()=>{if(flushing||keyBad||!dirty.size)saveLocal();flush()},350)}
+function touchDay(k=todayKey){day(k)._t=Date.now();touched('d-'+k)}
+function touchSet(){S.settings._t=Date.now();touched('settings')}
+function touched(k){stamp(S,k,Date.now());dirty.add(k);persist()}
 
 /* ---------- sync: only what changed is sent, and changes from other devices are merged in ---------- */
 const conf=read('lt.conf');if(!conf)location.replace('./');
@@ -50,12 +51,10 @@ const who=()=>SH&&SH.name?', '+esc(SH.name):'';
 class Refused extends Error{}
 async function api2(body,ms){const r=await api(conf,body,ms);if(r.ok)return r;if(r.error==='key'){keyBad=true;setSync();throw new Error('key')}if(r.error==='refused')throw new Refused(r.why);throw new Failed('sheet',r.why)}
 let keyBad=false,loading=false;
-let SH=null,ready=true,flushing=false,retryT=0,saveFails=0;S.base=S.base||{};
+let SH=null,flushing=false,retryT=0,saveFails=0;
 const isWater=h=>/water/i.test(h.opt+' '+h.name);
 const objFor=k=>k==='settings'?S.settings:S.days[k.slice(2)];
-const blank=k=>k==='settings'?defaultSettings():newDay();
-const setObj=(k,o)=>{if(k==='settings')S.settings=o;else S.days[k.slice(2)]=o};
-const changes=k=>{const o=objFor(k);return o?diff(S.base[k]||{},o,blank(k)):null};
+const changes=k=>changed(S,k);
 const packed=()=>JSON.stringify(pack(S,keyOf(addDays(new Date(),-400))));
 const saveLocal=()=>{try{localStorage.setItem(LS,packed());for(const x of refused())if(x.p&&!changes(x.k))release(x.key);const now=waitingDocs(),was=read('lt.since')||{};localStorage.setItem('lt.pwait',String(Q10.length+now.length));if(now.length)write('lt.since',Object.fromEntries(now.map(k=>[k,was[k]||Date.now()])));else localStorage.removeItem('lt.since')}catch(e){toast('This device is out of storage.')}};
 /** What still has to be sent for a day. The very change the Sheet refused is not: it is kept apart until the day changes or you send it again. */
@@ -63,15 +62,15 @@ const todo=k=>{const p=changes(k);return p&&!isHeld(k,p)?p:null};
 const waitingDocs=()=>['settings',...Object.keys(S.days).map(k=>'d-'+k)].filter(todo);
 const unsent=()=>Q10.length+waitingDocs().length;
 let solo=0;
-async function flush(){if(flushing||keyBad||!dirty.size)return;const docs=[],sent={};
-  for(const k of [...dirty]){if(docs.length>=(solo?1:40))break;dirty.delete(k);const p=todo(k);if(p){docs.push({k,p});sent[k]=structuredClone(objFor(k))}}   // the Sheet takes 60 days at a time
-if(!docs.length){setSync(true,'save');return}
+async function flush(){if(flushing||keyBad||!dirty.size)return;const docs=[];
+  for(const k of [...dirty]){if(docs.length>=(solo?1:40))break;dirty.delete(k);if(todo(k))docs.push(ready(S,k))}   // the Sheet takes 60 days at a time
+  saveLocal();if(!docs.length){setSync(true,'save');return}
   flushing=true;setSync();clearTimeout(retryT);let ok=false;
   try{const r=await api2({action:'plan.save',docs});ok=true;saveFails=0;let show=false;
-    for(const [k,t,j] of r.store){const o=JSON.parse(j),since=diff(sent[k],objFor(k),{}),n=apply({...blank(k),...o},since);S.base[k]=o;release(k);if(since)dirty.add(k);if(diff(objFor(k),n,{}))show=true;setObj(k,n)}
+    for(const [k,,j] of r.store){const was=objFor(k),d=docs.find(d=>d.k===k),n=land(S,k,JSON.parse(j),d);release(k);if(changes(k))dirty.add(k);if(diff(was,n,{})||diff(n,was,{}))show=true;addedUp(k,d&&d.p,was,n)}
     saveLocal();if(show)safeRender();}
-  catch(e){if(e instanceof Refused){ok=true;if(docs.length>1){solo=docs.length;docs.forEach(d=>dirty.add(d.k))}else{hold(docs[0].k,docs[0],e.message);saveLocal();toast('Not saved: '+e.message)}}else{   // one day it cannot take must not hold back the others: they go one by one
-docs.forEach(d=>dirty.add(d.k));setSync(false,'save',e);retryT=setTimeout(flush,Math.min(60000,2000*2**Math.min(saveFails++,5)))}}
+  catch(e){if(e instanceof Refused){ok=true;if(docs.length>1){solo=docs.length;docs.forEach(d=>dirty.add(d.k))}else{const [{k}]=docs;unsend(S,k);const p=changes(k);if(p)hold(k,{k,p},e.message);else release(k);saveLocal();toast('Not saved: '+e.message)}}else{   // one day it cannot take must not hold back the others: they go one by one
+    docs.forEach(d=>dirty.add(d.k));setSync(false,'save',e);retryT=setTimeout(flush,Math.min(60000,2000*2**Math.min(saveFails++,5)))}}
   finally{flushing=false;if(solo&&docs.length===1)solo--;if(ok)setSync(true,'save');if(ok&&dirty.size)setTimeout(flush,300)}}
 let fresh=false,epoch=0;                                      // fresh: the Sheet answered since this page opened. epoch: counts confirmed entries
 /** Days, entries and reading fail apart: a read that works must not hide a save that does not. Any answer proves the connection is back. */
@@ -79,20 +78,20 @@ const faults={},KEY=new Failed('key'),trouble=()=>keyBad?KEY:faults.save||faults
 function setSync(ok,part,e){if(ok===true){delete faults[part];for(const k in faults)if(/net|slow/.test(faults[k].kind))delete faults[k]}if(ok===false)faults[part]=asFault(e);
   const f=trouble(),[word,dot]=pill(keyBad?'bad':f?'off':!fresh||flushing||q10run?'busy':'ok',waits(),f,refused().length);$('syncT').textContent=word;$('sync').className='sync '+(dot||'on');panelNow()}
 const savePanel=()=>statusPanel(()=>({n:waits(),since:waitingSince(),fault:trouble(),bad:refused()}),{
-  now:async()=>{q10try=saveFails=0;clearTimeout(retryT);clearTimeout(q10T);await Promise.all([flush(),q10pump(),refreshSheet()])},
+  now:async()=>{q10try=saveFails=0;clearTimeout(retryT);clearTimeout(q10T);await Promise.all([sendAll(),q10pump(),refreshSheet()])},
   again:async x=>{const o=plainChange(x);release(x.key);if(x.type){write(Q+o.id,o);refreshSheet()}else if(x.kind){Q10.push(o);q10save();q10paint();q10pump()}else{dirty.add(x.k);saveLocal();flush()}setSync()},
-  forget:async x=>{release(x.key);if(x.p){const k=x.k,b=S.base[k];if(b||k==='settings')setObj(k,apply({...blank(k),...b},null));else delete S.days[k.slice(2)];saveLocal();renderAll()}setSync()}});
+  forget:async x=>{release(x.key);if(x.p){drop(S,x.k);saveLocal();renderAll()}setSync()}});
 let pendingRender=false;
-function applyRemote(rows){let changed=false;
+function applyRemote(rows){let redraw=false;
   for(const [k,t,j] of rows||[]){if(k!=='settings'&&!/^d-\d{4}-\d\d-\d\d$/.test(k))continue;let o;try{o=JSON.parse(j)}catch(e){continue}
     if(S.base[k]&&(S.base[k]._t||0)>=(o._t||t))continue;                 // an answer older than what we already have
-    const mine=changes(k),n=apply({...blank(k),...o},mine);S.base[k]=o;if(mine){release(k);dirty.add(k)}if(!objFor(k)||diff(objFor(k),n,{})||diff(n,objFor(k),{}))changed=true;setObj(k,n)}
-  saveLocal();if(changed)safeRender()}
+    const mine=changes(k),was=objFor(k),n=land(S,k,o);if(mine){release(k);if(changes(k))dirty.add(k)}if(!was||diff(was,n,{})||diff(n,was,{}))redraw=true;addedUp(k,mine,was,n)}
+  saveLocal();if(redraw)safeRender()}
 function safeRender(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='range'){pendingRender=true;return}renderAll()}
 document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){pendingRender=false;renderAll()}},50)});
 // The app was pointed at another Sheet: what this device remembers of the old one must not win over the new one.
 function moved(sh){if(SH&&sh&&!!SH.test!==!!sh.test)for(const k in S.base)S.base[k]._t=0}
-function setSheet(sh,cached){if(!sh)return;moved(sh);$('testTag').hidden=!sh.test;const prev=SH;if(!sh.money&&prev&&prev.money)sh.money=prev.money;SH=sh;if(!cached){try{localStorage.setItem(SHK,JSON.stringify(sh))}catch(e){}celebrate(prev,sh)}gApply();const a=document.activeElement,typing=a&&a.closest&&a.closest('#c-habits form');
+function setSheet(sh,cached){if(!sh)return;moved(sh);$('testTag').hidden=!sh.test;const prev=SH;if(!sh.money&&prev&&prev.money)sh.money=prev.money;SH=sh;if(!cached){try{localStorage.setItem(SHK,JSON.stringify(sh))}catch(e){}celebrate(prev,sh)}gApply();if(!cached)ritCheck();const a=document.activeElement,typing=a&&a.closest&&a.closest('#c-habits form');
   if(!typing)rHabits();rHero();rLT();rMoney();rLearn();if(!(a&&a.closest&&a.closest('#c-gym,#c-food')&&/^(INPUT|SELECT)$/.test(a.tagName)))rGym();rRituals();rDate();rWeek();rHeat();rGrow()}
 // A failed read is tried again soon, and at once when the connection returns.
 // Everything is read when the planner opens and every half hour; in between only what was saved since the newest copy here, with ten minutes to spare.
@@ -104,7 +103,9 @@ async function refreshSheet(){if(loading||keyBad)return;loading=true;lastRef=Dat
     fresh=true;if(all)fullAt=Date.now();moved(r.sheet);applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true,'load');flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
   catch(e){lastRef=Date.now()-38000;setSync(false,'load',e)}finally{loading=false}}
 let lastRef=0;
-const awake=()=>{active=Date.now();q10try=0;saveFails=0;flush();q10pump();if(Date.now()-lastRef>5000)refreshSheet()};
+/** Also what another tab left waiting. */
+const sendAll=()=>{waitingDocs().forEach(k=>dirty.add(k));return flush()};
+const awake=()=>{active=Date.now();q10try=0;saveFails=0;sendAll();q10pump();if(Date.now()-lastRef>5000)refreshSheet()};
 addEventListener('focus',awake);addEventListener('online',awake);
 setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastRef>(Date.now()-active<120000?15000:45000))refreshSheet()},5000);
 let active=Date.now();document.addEventListener('pointerdown',()=>{active=Date.now()},true);
@@ -117,12 +118,14 @@ const dayPills=(sel,act,w)=>`<div class="pills gdays">${lastDays().map(k=>`<butt
 /** A habit on the picked day. at: the date its tick is stored under (the night before, for sleep). */
 function habOn(h,k){if(k===todayKey)return{at:h.date,today:h.today,done:h.done,mine:h.mine};const x=h.days&&h.days[k];return x?{at:x[0],today:x[1],done:x[2],mine:x[3]}:{at:'',today:false,done:false,mine:false}}
 function tickHabit(h,on,date=h.date){const i=Q10.findIndex(o=>o.kind==='tick'&&!o.sent&&o.args.date===date&&o.args.habit===h.opt);if(i>=0)Q10.splice(i,1);
-  Q10.push({cid:'t'+uid()+uid(),kind:'tick',args:{date,habit:h.opt,on}});q10save();q10paint();q10pump()}
+  Q10.push({cid:'t'+uid()+uid(),kind:'tick',args:{date,habit:h.opt,on,at:Date.now()}});q10save();q10paint();q10pump()}
 /** The glass that reaches the target ticks the water habit, and the day remembers that the app did it (wTick). Only such a tick is taken back with a glass, never one made by hand. */
 function waterHabit(was){const d=T(),full=S.settings.waterTarget,up=was<full&&d.water>=full,down=was>=full&&d.water<full,h=SH&&SH.habits.find(isWater);
   if(!h||!h.today||h.prev)return;
   if(up&&!h.done){d.wTick=true;touchDay();tickHabit(h,true)}
   else if(down&&d.wTick){d.wTick=false;touchDay();if(h.mine)tickHabit(h,false)}}
+/** Glasses of two devices came together: that can reach the target too, without anyone tapping the last one. Not on a day where wTick was set before: there the app has done its part, or the hand decided. */
+function addedUp(k,mine,was,n){if(mine&&mine.add&&was&&k==='d-'+todayKey&&n.water>was.water&&!(n._f&&n._f.wTick))waterHabit(was.water)}
 /* ---------- helpers ---------- */
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
 function celebrate(a,b){if(!a||!a.w||!b||!b.w)return;
@@ -255,7 +258,7 @@ async function q10pump(){if(q10run||keyBad)return;q10run=true;clearTimeout(q10T)
   if(op.cancel&&!op.sent){Q10.shift();q10save();continue}
   op.sent=true;q10save();setSync();
   try{if(op.undo){const sh=(await api2(entryBody(op))).sheet;epoch++;Q10.shift();q10save();intoSnap(op);if(sh)setSheet(sh)}
-   else{const r=await api2(entryBody(op));epoch++;Q10.shift();q10save();intoSnap(op);
+   else{const r=await api2(entryBody(op));epoch++;Q10.shift();q10save();if(!r.older)intoSnap(op);
     if(op.cancel){Q10.unshift({n:op.n+'u',cid:'u'+op.cid,undo:true,kind:op.kind,args:op.args,id:r.id,ts:r.ts,label:op.label});q10save()}
     else if(lastLog&&lastLog.cid===op.cid){lastLog.id=r.id;lastLog.ts=r.ts}
     if(r.sheet)setSheet(r.sheet);if(r.pending)later=true}
@@ -271,7 +274,14 @@ function rRead(){const b=S.settings.book,p=b.total?clamp(b.pages/b.total,0,1):0;
   $('c-read').html=`<div class="lbl">Reading <b>${Math.round(p*100)}%</b></div><input data-a="btitle" value="${esc(b.title)}" placeholder="Current book title" aria-label="Book title"><div class="spread"><div class="big" style="font-size:38px">${b.pages}<small>/ ${b.total} pages</small></div></div><div class="track"><div class="fill" style="width:${p*100}%"></div></div><div class="mini"><label>Pages read<input type="number" inputmode="numeric" data-a="bpages" value="${b.pages}" min="0"></label><label>Total pages<input type="number" inputmode="numeric" data-a="btotal" value="${b.total}" min="1"></label></div><div class="row" style="gap:6px"><button class="btn sm" data-a="bplus" data-v="10">+10 pages</button><button class="btn sm" data-a="bplus" data-v="25">+25</button></div>`}
 function rCheck(){const d=T();const r=(k,lab)=>`<div><div class="spread" style="margin-bottom:6px"><span style="font-weight:600">${lab}</span><span class="mut" style="font-size:13px">${d[k]?d[k]+'/5':'not rated'}</span></div><div class="rate">${[1,2,3,4,5].map(v=>`<button class="${d[k]===v?'on':''}" data-a="rate" data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div></div>`;
   $('c-check').html=`<div class="lbl">Evening check-in</div>${r('mood','Mood')}${r('energy','Energy')}`}
-const gymToday=()=>!!((SH&&SH.w&&SH.w.trained_today==='yes')||(T().gym&&T().gym.trained===true));function ritFor(k,g){const dw=new Date(k+'T12:00:00').getDay(),wk=dw>0&&dw<6;return ((SH&&SH.rit)||[]).filter(r=>r.on==='all'||(r.on==='wd'&&wk)||r.on===dw).map(r=>Object.assign({},r,{req:!r.opt&&!(r.gym&&(g||!wk))}))}const gymOn=k=>k===todayKey?gymToday():histOf(k)[2]>0||!!(peek(k)&&peek(k).gym&&peek(k).gym.trained);function ritSave(k){const d=day(k),rq=ritFor(k,gymOn(k)).filter(r=>r.req),n=rq.filter(r=>d.rit[r.id]).length;d.ritOK=rq.length>0&&n===rq.length;d.ritN=n+'/'+rq.length;touchDay(k);rRituals()}function ritStreak(){let s=0,miss=0;const t=new Date();t.setHours(12,0,0,0);for(let i=1;i<400;i++){const x=new Date(t);x.setDate(t.getDate()-i);const p=peek(keyOf(x));if(p&&p.ritOK){s++;miss=0}else if(++miss>=2)break}return s+(T().ritOK?1:0)}function rRituals(){const el=$('c-rit');if(!el)return;const pk=pickOf('rit'),now=pk===todayKey,d={...newDay(),...peek(pk)},g=gymOn(pk),L=ritFor(pk,g),rq=L.filter(r=>r.req),n=rq.filter(r=>d.rit[r.id]).length,ok=rq.length>0&&n===rq.length,s=ritStreak(),y=new Date();y.setDate(y.getDate()-1);const py=peek(keyOf(y)),slip=now&&s>0&&!ok&&!(py&&py.ritOK);  const msg=ok?'All done for '+(now?'today':dayName(pk).replace('Yesterday','yesterday'))+'. Nice.':slip?"Yesterday slipped, and that's fine. Finish today and the streak keeps going.":d.minDay?'Minimum day: the short versions count as a full day.':'Tick them as you go. The optional ones never break anything.';  el.html=`<div class="spread lbl"><span>Rituals <b>${n}/${rq.length}</b></span><span class="mut" style="font-size:13px">🔥 ${s} ${s===1?'day':'days'}</span></div>${dayPills(pk,'hday','rit')}<label class="hab" style="cursor:pointer"><span class="txt"><b>Minimum day</b> <span class="mut" style="font-size:13px">rough day? short versions count</span></span><input type="checkbox" class="chk" data-a="minday" ${d.minDay?'checked':''} aria-label="Minimum day"></label><div>${L.map(r=>`<label class="hab ${d.rit[r.id]?'done':''}" style="cursor:pointer"><input type="checkbox" class="chk" data-a="rit" data-id="${r.id}" ${d.rit[r.id]?'checked':''} aria-label="${esc(r.n)}"><span class="txt"><b>${esc(r.n)}</b> <span class="mut" style="font-size:13px">${esc(r.w)}</span><br><span class="mut" style="font-size:13px">${esc(d.minDay?r.b:r.f)}</span></span>${r.req?'':`<small class="mut">${r.gym&&g?'gym day':'optional'}</small>`}</label>`).join('')}</div><div class="mut" style="font-size:13px;margin-top:8px">${msg}</div>`}function rTodo(){const d=P(),n=d.todos.filter(x=>x.done).length;
+const gymToday=()=>!!((SH&&SH.w&&SH.w.trained_today==='yes')||(T().gym&&T().gym.trained===true));function ritFor(k,g){const dw=new Date(k+'T12:00:00').getDay(),wk=dw>0&&dw<6;return ((SH&&SH.rit)||[]).filter(r=>r.on==='all'||(r.on==='wd'&&wk)||r.on===dw).map(r=>Object.assign({},r,{req:!r.opt&&!(r.gym&&(g||!wk))}))}const gymOn=k=>k===todayKey?gymToday():histOf(k)[2]>0||!!(peek(k)&&peek(k).gym&&peek(k).gym.trained);
+/** What the count of a day was made from: its ticked rituals, and whether there was a workout. */
+const ritOf=k=>{const r=day(k).rit;return Object.keys(r).filter(i=>r[i]).sort().join()+(gymOn(k)?'+gym':'')};
+function ritCount(k){const d=day(k),rq=ritFor(k,gymOn(k)).filter(r=>r.req),n=rq.filter(r=>d.rit[r.id]).length;d.ritOK=rq.length>0&&n===rq.length;d.ritN=n+'/'+rq.length;d.ritS=ritOf(k);touchDay(k)}
+function ritSave(k){ritCount(k);rRituals()}
+/** A workout changes what its day asks for, on whichever screen or device it was logged or removed. So does a tick from another device. Only such days are counted again: a routine that changes later must not rewrite the past. */
+function ritCheck(){if(SH.today!==todayKey||!SH.rit)return;for(const k in S.days){const d=S.days[k];if(d.ritN&&k<=todayKey&&(d.ritS==null?k===todayKey:d.ritS!==ritOf(k)))ritCount(k)}}
+function ritStreak(){let s=0,miss=0;const t=new Date();t.setHours(12,0,0,0);for(let i=1;i<400;i++){const x=new Date(t);x.setDate(t.getDate()-i);const p=peek(keyOf(x));if(p&&p.ritOK){s++;miss=0}else if(++miss>=2)break}return s+(T().ritOK?1:0)}function rRituals(){const el=$('c-rit');if(!el)return;const pk=pickOf('rit'),now=pk===todayKey,d={...newDay(),...peek(pk)},g=gymOn(pk),L=ritFor(pk,g),rq=L.filter(r=>r.req),n=rq.filter(r=>d.rit[r.id]).length,ok=rq.length>0&&n===rq.length,s=ritStreak(),y=new Date();y.setDate(y.getDate()-1);const py=peek(keyOf(y)),slip=now&&s>0&&!ok&&!(py&&py.ritOK);  const msg=ok?'All done for '+(now?'today':dayName(pk).replace('Yesterday','yesterday'))+'. Nice.':slip?"Yesterday slipped, and that's fine. Finish today and the streak keeps going.":d.minDay?'Minimum day: the short versions count as a full day.':'Tick them as you go. The optional ones never break anything.';  el.html=`<div class="spread lbl"><span>Rituals <b>${n}/${rq.length}</b></span><span class="mut" style="font-size:13px">🔥 ${s} ${s===1?'day':'days'}</span></div>${dayPills(pk,'hday','rit')}<label class="hab" style="cursor:pointer"><span class="txt"><b>Minimum day</b> <span class="mut" style="font-size:13px">rough day? short versions count</span></span><input type="checkbox" class="chk" data-a="minday" ${d.minDay?'checked':''} aria-label="Minimum day"></label><div>${L.map(r=>`<label class="hab ${d.rit[r.id]?'done':''}" style="cursor:pointer"><input type="checkbox" class="chk" data-a="rit" data-id="${r.id}" ${d.rit[r.id]?'checked':''} aria-label="${esc(r.n)}"><span class="txt"><b>${esc(r.n)}</b> <span class="mut" style="font-size:13px">${esc(r.w)}</span><br><span class="mut" style="font-size:13px">${esc(d.minDay?r.b:r.f)}</span></span>${r.req?'':`<small class="mut">${r.gym&&g?'gym day':'optional'}</small>`}</label>`).join('')}</div><div class="mut" style="font-size:13px;margin-top:8px">${msg}</div>`}function rTodo(){const d=P(),n=d.todos.filter(x=>x.done).length;
   $('c-todo').html=`<div class="lbl">To-do <b>${d.todos.length?n+'/'+d.todos.length:''}</b></div><div>${d.todos.length?d.todos.map(x=>`<div class="item ${x.done?'done':''}"><input type="checkbox" class="chk" data-a="todo" data-id="${x.id}" ${x.done?'checked':''} aria-label="Done"><span class="txt">${esc(x.t)}</span><button class="x" data-a="deltodo" data-id="${x.id}" aria-label="Delete">×</button></div>`).join(''):'<div class="empty">Nothing on the list.</div>'}</div><form class="addrow" data-f="todo"><input name="t" placeholder="Add a to-do" required aria-label="New to-do"><button class="btn pri">Add</button></form>`}
 function rLine(){const d=T(),past=Object.keys(S.days).filter(k=>k<todayKey&&S.days[k].line&&S.days[k].line.trim()).sort().reverse().slice(0,7);
   $('c-line').html=`<div class="lbl">One line a day</div><input data-a="line" maxlength="200" value="${esc(d.line)}" placeholder="Today in one line…" aria-label="Today's line"><div class="lines">${past.length?past.map(k=>{const dd=parseKey(k);return `<div><time>${dd.getDate()} ${MON[dd.getMonth()]}</time><span>${esc(S.days[k].line)}</span></div>`}).join(''):'<div class="empty" style="border:0">Your last 7 lines will show here.</div>'}</div>`}
@@ -281,12 +291,13 @@ let TM={dur:S.settings.focusMin*60,left:S.settings.focusMin*60,end:0,run:false,l
 try{const s=JSON.parse(localStorage.getItem(LT));if(s&&s.dur){TM=Object.assign(TM,s)}}catch(e){}
 const tLeft=()=>TM.run?Math.max(0,(TM.end-Date.now())/1000):TM.left;
 function saveTM(){try{localStorage.setItem(LT,JSON.stringify(TM))}catch(e){}}
-function logFocus(){const done=Math.floor(TM.dur-tLeft()),add=done-TM.logged;if(add>0){T().focusSec=(T().focusSec||0)+add;TM.logged=done;touchDay()}}
+/** The minutes and what was counted are kept together, at once: a planner that is opened again, or open twice, must neither count them a second time nor lose them. */
+function logFocus(){const o=read(LT);if(o&&o.end===TM.end&&o.logged>TM.logged)TM.logged=o.logged;const done=Math.floor(TM.dur-tLeft()),add=done-TM.logged;if(add>0){T().focusSec=(T().focusSec||0)+add;touchDay();saveLocal();TM.logged=done;saveTM()}}
 function rFocus(){const l=tLeft(),p=TM.dur?l/TM.dur:0,m=Math.floor(l/60),s=Math.floor(l%60),fm=Math.round((T().focusSec||0)/60);
   $('c-focus').html=`<div class="lbl">Focus timer <b>${fm} min today</b></div><div class="timer"><div class="tring">${ringSVG(180,12,p,'gT')}<div class="in"><b id="tNum">${pad(m)}:${pad(s)}</b><i>${TM.run?'focusing':l<=0?'done':TM.left<TM.dur?'paused':'ready'}</i></div></div><div class="tctl"><button class="btn pri" data-a="tgo">${TM.run?'Pause':l<TM.dur&&l>0?'Resume':'Start'}</button><button class="btn" data-a="treset">Reset</button></div><label class="tset">Minutes <input type="number" inputmode="numeric" min="1" max="240" data-a="tmin" value="${Math.round(TM.dur/60)}"></label></div>`}
 function tick(){if(!TM.run)return;const l=tLeft();const n=$('tNum');if(n)n.textContent=pad(Math.floor(l/60))+':'+pad(Math.floor(l%60));
   const c=document.querySelector('#c-focus circle.ring');if(c){const len=parseFloat(c.getAttribute('stroke-dasharray'));c.setAttribute('stroke-dashoffset',len*(1-l/TM.dur))}
-  if(l<=0){logFocus();TM.run=false;TM.left=0;saveTM();rFocus();rDate();chime();toast('Focus session done. Nice work.')}else if(Math.floor(l)%60===0)logFocus()}
+  if(l<=0){logFocus();TM.run=false;TM.left=0;saveTM();rFocus();rDate();chime();toast('Focus session done. Nice work.')}else if(TM.dur-l-TM.logged>=60){logFocus();rFocus()}}
 setInterval(tick,500);
 function chime(){try{const A=new (window.AudioContext||window.webkitAudioContext)();[0,.25,.5].forEach((t,i)=>{const o=A.createOscillator(),g=A.createGain();o.frequency.value=[660,880,990][i];g.gain.setValueAtTime(.0001,A.currentTime+t);g.gain.exponentialRampToValueAtTime(.2,A.currentTime+t+.02);g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+t+.4);o.connect(g).connect(A.destination);o.start(A.currentTime+t);o.stop(A.currentTime+t+.45)})}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
 
@@ -427,7 +438,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-t
   if(t.dataset.close!=null){closeSheet();return}
   if(t.dataset.tab){e.preventDefault();go(t.dataset.tab);return}
   const a=t.dataset.a,d=T();
-  if(a==='water'){const was=d.water;d.water=clamp(was+ +t.dataset.v,0,40);touchDay();rWater();pop(document.querySelector('#c-water .big'));waterHabit(was)}
+  if(a==='water'){const was=d.water;tap(S,'d-'+todayKey,+t.dataset.v,uid());touchDay();rWater();pop(document.querySelector('#c-water .big'));waterHabit(was)}
   else if(a==='delplan'){const d=P();dropBlock(d,t.dataset.id);touchDay(pKey());rPlan();rWeek()}else if(a==='pday'){planOff=+t.dataset.v?1:0;$('dump').value=P().dump||'';rDate();rTop();rPlan();rTodo()}
 
   else if(a==='deltodo'){const d=P();d.todos=d.todos.filter(x=>x.id!==t.dataset.id);touchDay(pKey());rTodo();rDate()}
@@ -484,7 +495,7 @@ $('fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 function doImport(txt){let o;try{o=JSON.parse(txt)}catch(e){toast('That file isn’t a valid backup');return}
   if(!o||typeof o!=='object'||!o.settings||typeof o.days!=='object'){toast('That file isn’t a planner backup');return}
   const now=Date.now();o.settings=Object.assign(defaultSettings(),o.settings);o.settings._t=now;for(const k in o.days){if(!/^\d{4}-\d\d-\d\d$/.test(k)){delete o.days[k];continue}o.days[k]._t=now}
-  S={v:1,settings:o.settings,days:o.days,base:S.base};for(const a of AREAS)if(S.settings.areas[a]==null)S.settings.areas[a]=5;
+  S={v:1,settings:o.settings,days:o.days,base:S.base,at:{},taps:{}};for(const a of AREAS)if(S.settings.areas[a]==null)S.settings.areas[a]=5;
   dirty.add('settings');for(const k in S.days)dirty.add('d-'+k);persist();closeSheet();renderAll();toast('Backup imported')}
 
 /* tabs & routing */
@@ -496,18 +507,18 @@ addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 
 /* day rollover */
 function newToday(){const k=keyOf(new Date());if(k===todayKey)return false;todayKey=k;planOff=0;wStart=monday(new Date());gApply();return true}
-setInterval(()=>{if(newToday()){renderAll();if(go.at==='week')toNow();if(ready)refreshSheet()}else{rDate()}},60000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const turned=newToday();renderAll();if(turned&&go.at==='week')toNow();if(ready)refreshSheet();q10try=0;q10pump()}else{saveLocal();flush()}});
+setInterval(()=>{if(newToday()){renderAll();if(go.at==='week')toNow();refreshSheet()}else{rDate()}},60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const turned=newToday();renderAll();if(turned&&go.at==='week')toNow();refreshSheet();q10try=0;q10pump()}else{saveLocal();flush()}});
 addEventListener('pagehide',saveLocal);
 // Entries are marked as sent: an undo after coming back must then reach the Sheet too. Of several ticks of one habit only the last counts.
 onLeave(()=>keyBad?null:conf,()=>{const same=o=>o.kind==='tick'?o.args.date+o.args.habit:o,out=Q10.filter((o,i)=>!(o.cancel&&!o.sent)&&!(o.kind==='tick'&&Q10.slice(i+1).some(x=>same(x)===same(o))));
-  out.forEach(o=>{o.sent=true});if(out.length)q10save();const docs=['settings',...Object.keys(S.days).map(k=>'d-'+k)].map(k=>({k,p:todo(k)})).filter(d=>d.p).slice(0,40);   // also what is on its way: that request may die with the page
- 
+  out.forEach(o=>{o.sent=true});if(out.length)q10save();const docs=waitingDocs().slice(0,40).map(k=>ready(S,k));if(docs.length)saveLocal();   // also what is on its way: that request may die with the page
   return [...(docs.length?[{action:'plan.save',docs}]:[]),...out.map(entryBody)]});
 
 try{const c=read(SHK);if(c&&c.habits)setSheet(c,true)}catch(e){}
 renderAll();go(location.hash.slice(1)||'life',false);
-addEventListener('storage',e=>{if(/^lt\.(bad|q)\./.test(e.key||''))setSync();if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])if(!changes(k)){const v=k==='settings'?o.settings:o.days[k.slice(2)];S.base[k]=(o.base||{})[k];setObj(k,v)}safeRender()}});
+addEventListener('storage',e=>{if(/^lt\.(bad|q)\./.test(e.key||''))setSync();if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])join(S,k,o,flushing||dirty.has(k));setSync();safeRender()}
+  if(e.key===LT){const s=read(LT);if(s&&s.dur){TM=s;rFocus()}}});   // started, paused or reset in another tab
 for(const k of ['settings',...Object.keys(S.days).map(x=>'d-'+x)])if(todo(k))dirty.add(k);
 if(conf){setSync();flush();q10pump();refreshSheet()}
 native();autoUpdate();
