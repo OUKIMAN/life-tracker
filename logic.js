@@ -13,21 +13,45 @@ export const nice = k => { const d = parse(k); return DOW[dow(k)] + ' ' + d.getD
 /** One greeting for every screen. */
 export const greeting = h => h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 export const emptyDay = () => ({ well: false, top: [0, 1, 2].map(() => ({ t: '', done: false })) });
+/** A planner day the way the API sends last night, today and tomorrow. w: the numbers of the glasses it has counted. */
+export const nearDay = o => ({ well: !!o.ateWell, top: (o.top || []).slice(0, 3).map(x => ({ t: String(x?.t || ''), done: !!x?.done })), ...(o.closed > 0 ? { closed: +o.closed } : {}),
+  water: +o.water || 0, sleep: o.sleep == null || o.sleep === '' ? null : +o.sleep, mood: +o.mood || 0, energy: +o.energy || 0, line: String(o.line || ''), wTick: !!o.wTick,
+  todos: (o.todos || []).filter(Boolean).map(x => ({ id: String(x.id || ''), t: String(x.t || ''), done: !!x.done })), w: o._w || [] });
+/** Two tasks are the same one when their words are. Same rule as carry_ in the API. */
+const words = t => String(t ?? '').trim().toLowerCase().slice(0, 300);
+export const sameTask = (a, b) => !!words(a) && words(a) === words(b);
+
+/** What one change does to a day. The API follows the same rules in change_ and carry_. */
+const CHANGE = {
+  well: (d, o) => { d.well = o.v; }, top: (d, o) => { d.top[o.i][o.f] = o.v; }, set: (d, o) => { d[o.f] = o.v; },
+  cup: (d, o) => { if (d.w?.includes(o.g)) return; d.w = [...(d.w || []), o.g]; d.water = Math.min(40, Math.max(0, (d.water || 0) + o.n)); },
+  todo: (d, o) => { const x = d.todos?.find(y => y.id === o.x); if (x) x.done = o.v; },
+  carry: (d, o) => {
+    const todos = d.todos = d.todos || [], same = x => sameTask(x.t, o.t), open = x => same(x) && !x.done, t = o.t.trim().slice(0, 300);
+    if (o.on) {
+      if (d.top.some(same) || todos.some(same)) return;
+      const i = o.todo ? -1 : d.top.findIndex(x => !words(x.t)); if (i < 0) todos.push({ id: o.g, t, done: false }); else d.top[i] = { t, done: false };
+    } else { const i = d.top.findIndex(open), j = todos.findIndex(open); if (i >= 0) d.top[i] = { t: '', done: false }; else if (j >= 0) todos.splice(j, 1); }
+  }
+};
 
 /** The saved copy with every waiting change on top: what the screen shows. */
 export function applyOps(snap, ops) {
   const v = { ...snap, sessions: snap.sessions.map(s => s.slice()), days: structuredClone(snap.days || {}) };
   v.home = [...(snap.home || [])];
   if (snap.clean) v.clean = { ...snap.clean, days: [...snap.clean.days] };
+  if (snap.habits) v.habits = snap.habits.map(h => ({ ...h, t: [...h.t] }));
   for (const o of ops) {
     if (o.type === 'log') { if (!v.sessions.some(s => s[1] === o.t && (s[2] === o.ts || s[0] === o.k))) v.sessions.push([o.k, o.t, o.ts]); }
     else if (o.type === 'unlog') v.sessions = v.sessions.filter(s => !(s[1] === o.t && Math.abs(s[2] - o.ts) < 5));
     else if (o.type === 'home') v.home = v.home.filter(k => k !== o.k).concat(o.v ? o.k : []);
-    else if (o.type === 'tick') { if (v.clean?.opt === o.h) v.clean.days = v.clean.days.filter(k => k !== o.k).concat(o.on ? o.k : []); }
-    else {
+    else if (o.type === 'tick') {
+      const put = a => a.filter(k => k !== o.k).concat(o.on ? o.k : []), h = v.habits?.find(h => h.h === o.h);
+      if (h) h.t = put(h.t); if (v.clean?.opt === o.h && (o.on || !h?.f.includes(o.k))) v.clean.days = put(v.clean.days);   // sent with the form: a tick taken back does not undo that
+    } else if (CHANGE[o.type]) {
       const e = emptyDay(), d = v.days[o.k] = v.days[o.k] || e;
       d.top = e.top.map((x, i) => ({ ...x, ...(d.top || [])[i] }));
-      if (o.type === 'well') d.well = o.v; else d.top[o.i][o.f] = o.v;
+      CHANGE[o.type](d, o);
     }
   }
   return v;

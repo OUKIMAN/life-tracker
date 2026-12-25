@@ -1,7 +1,8 @@
-import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, applyOps, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
+import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, Q, queue, take, settle, bare, autoUpdate, planQueue, asOps, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget } from './net.js';
-import { buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
+import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget } from './net.js';
+import { morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
+import { eveningOf, night, card, spark, finish } from './evening.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -11,22 +12,22 @@ const put = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
 /* ---------- saved on this device ----------
  * lt.conf   connection code         lt.snap   last copy of the Sheet
  * lt.last   what Undo takes back    lt.q.*    changes not confirmed by the Sheet yet, one key each,
- *                                             so two open tabs can never overwrite each other's
+ *                                   lt.e.*    so two open tabs can never overwrite each other's (e: the evening card's)
  *                                   lt.bad.*  changes the Sheet refused, with the reason */
 let conf = read('lt.conf'), snap = read('lt.snap');
 let sel = '', more = false, picked = '', confirmDel = '', shown = null, seq = 0;
 const today = () => keyOf(new Date());
-const view = () => applyOps(snap, [...asOps(planQueue()), ...queue()]);
+const view = () => withWaiting(snap, queue());
 const unsent = () => queue().length + (+localStorage.getItem('lt.pwait') || 0);
 
 function add(op) {
   const at = Date.now();
   op.id = String(at).padStart(14, '0') + '-' + String(++seq).padStart(5, '0') + '-' + Math.random().toString(36).slice(2, 8);
-  if (op.type === 'top' || op.type === 'well' || op.type === 'home') {
+  if (op.type !== 'log' && op.type !== 'unlog') {
     op.at = at;   // still typing: only the newest value of a field needs sending
-    for (const o of queue()) if (!o.tried && o.type === op.type && o.k === op.k && o.i === op.i && o.f === op.f) localStorage.removeItem(Q + o.id);
+    if (op.type !== 'cup') for (const o of queue()) if (!o.tried && ['type', 'k', 'i', 'f', 'h', 'x', 't'].every(n => o[n] === op[n])) localStorage.removeItem(slot(o));   // each glass counts, of the rest only the last word
   }
-  try { write(Q + op.id, op); } catch { toast('This device is out of storage. That was not saved.'); }
+  try { write(slot(op), op); } catch { toast('This device is out of storage. That was not saved.'); }
 }
 
 /* ---------- actions ---------- */
@@ -49,11 +50,46 @@ function home(k, on) {
 }
 function unlog(s) {
   const waiting = queue().find(o => o.type === 'log' && o.ts === s.ts && o.t === s.t);
-  if (waiting && !waiting.tried) localStorage.removeItem(Q + waiting.id);
+  if (waiting && !waiting.tried) localStorage.removeItem(slot(waiting));
   else add({ type: 'unlog', t: s.t, k: s.k, ts: s.ts });
   const l = read('lt.last');
   if (l && l.ts === s.ts && l.t === s.t) localStorage.removeItem('lt.last');
   buzz(); render(); toast(`Removed: ${s.t}, ${when(s.k)}`); sync();
+}
+
+/* ---------- the evening card ---------- */
+let eve = { e: '', ids: new Set(), open: false }, full = 0, firstWas = '', from = null;   // e: the day it is for. ids: rows that were asked, so an answer never makes the next row jump under the finger. lit: the stars that were on. from: what was tapped
+const tonight = () => night(view(), eve.e, full), uid = () => Math.random().toString(36).slice(2, 11), inText = () => /^(text|password)$/.test(document.activeElement?.type);
+function evening(v) {
+  const E = v.habits ? eveningOf() : '', el = $('eve'); evening.seen = eveningOf();
+  if (E && el.hidden && inText()) return;             // it appears above what is being typed: not now
+  el.hidden = !E; if (!E) return;
+  if (eve.e !== E) eve = { e: E, ids: new Set(), open: false };
+  full = full || read('lt.plan')?.settings?.waterTarget || 8;
+  const m = night(v, E, full); if (answered || fault) m.need.forEach(id => eve.ids.add(id));   // before the first answer the saved copy may be hours old
+  el.classList.toggle('shut', !!m.closed && !eve.open); morph(el, card(m, eve));
+  if (from && eve.lit) m.stars.forEach((s, i) => { if (s.lit && !eve.lit.includes(s.id)) spark(from, el.querySelectorAll('.e-sky .st')[i]); });
+  eve.lit = m.stars.filter(s => s.lit).map(s => s.id); from = null;
+}
+const mark = (x, on) => add({ type: 'tick', h: x.h, k: x.at, on }), part = (f, v) => add({ type: 'set', k: eve.e, f, v }), carry = (x, on) => add({ type: 'carry', k: addDays(eve.e, 1), t: x.t, todo: x.x != null, on, g: uid() });
+/** Tomorrow's first task was empty and is written now: that is what a habit of planning tomorrow asks for. */
+function planned() { const m = tonight(), x = m.habits.find(x => x.is === 'plan' && !x.done); if (!firstWas && m.first && x) { eve.ids.add(x.id); mark(x, true); } firstWas = m.first; }
+function eveTap(b) {
+  if (inText()) document.activeElement.blur();        // an iPhone leaves the field open when a button is tapped. What was typed counts first
+  const { e, v, h, id } = b.dataset, m = tonight(), { d } = m, water = m.habits.find(x => x.is === 'water' && !x.prev); from = b;
+  if (e === 'open' || e === 'fold') { eve.open = e === 'open'; render(); if (!eve.open) $('eve').scrollIntoView({ block: 'nearest' }); return; }
+  if (e === 'close') { part('closed', m.chain); buzz([12, 60, 12, 60, 24]); render(); finish(tonight()); scrollTo(0, 0); sync(); return; }
+  if (e === 'tick') { const x = m.habits.find(x => x.h === h); if (x === water && d.wTick) part('wTick', false); mark(x, !x.done); eve.ids.add(x.id); }   // from here on the hand decides
+  else if (e === 'well') add({ type: 'well', k: m.E, v: !d.well });
+  else if (e === 'water') {
+    const to = d.water === +v ? v - 1 : +v; add({ type: 'cup', k: m.E, n: to - d.water, g: uid() });
+    if (water && d.water < full && to >= full && !water.done) { part('wTick', true); mark(water, true); eve.ids.add(water.id); }   // the last glass ticks the habit, and only such a tick goes away with a glass. The same as on Plan
+    else if (d.water >= full && to < full && d.wTick) { part('wTick', false); if (!water?.form) mark(water, false); }
+  }
+  else if (e === 'sleep') { if (d.sleep == null || +v) part('sleep', Math.min(24, Math.max(0, m.slept + +v))); }
+  else if (e === 'mood' || e === 'energy') part(e, d[e] === +v ? 0 : +v);
+  else if (e === 'move') { const x = m.tasks.find(x => x.id === id); firstWas = m.first; carry(x, !x.moved); if (!x.moved) planned(); }
+  eve.ids.add(id || e); buzz(); render(); sync();
 }
 const when = k => k === today() ? 'today' : k === addDays(today(), -1) ? 'yesterday' : nice(k);
 
@@ -127,6 +163,7 @@ function render() {
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('hello').textContent = greeting(new Date().getHours()) + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
+  evening(v);
 
   // today's session: the choice is always yours
   const y = addDays(T, -1), k = sel || T, had = days[k] || [], atHome = v.home.includes(k), isT = k === T, prev = v.sessions.reduce((a, x) => x[0] < k && (!a || x[0] > a[0]) ? x : a, null);
@@ -200,6 +237,7 @@ const toEnd = () => { $('scroll').scrollLeft = 1e5; };
 /* ---------- taps ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.e) return eveTap(b);
   if (b.id === 'undoBtn') { const l = read('lt.last'); if (l?.home) home(l.k, false); else if (l) unlog(l); }
   else if (b.id === 'moreBtn') { more = !more; render(); }
   else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
@@ -219,19 +257,24 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'well') add({ type: 'well', k: today(), v: t.checked });
+  else if (t.dataset.e === 'done') { const x = tonight().tasks.find(x => x.id === t.dataset.id); from = t; eve.ids.add(x.id); add(x.x != null ? { type: 'todo', k: eve.e, x: x.x, v: t.checked } : { type: 'top', k: eve.e, i: x.i, f: 'done', v: t.checked }); if (x.moved) carry(x, false); }   // done after all: tomorrow need not ask for it
   else if (t.dataset.f === 'done') add({ type: 'top', k: today(), i: +t.dataset.i, f: 'done', v: t.checked });
   else return;
   buzz(); render(); if (t.checked) pop(t); sync();
 });
 let typing = 0, typedDay = '';
-document.addEventListener('focusin', e => { if (e.target.dataset?.f === 't') typedDay = today(); });
+document.addEventListener('focusin', e => { if (e.target.dataset?.f === 't') typedDay = today(); if (e.target.dataset?.e === 'first') firstWas = tonight().first; });
 document.addEventListener('input', e => {
-  const t = e.target; if (t.dataset.f !== 't') return;
-  add({ type: 'top', k: typedDay || today(), i: +t.dataset.i, f: 't', v: t.value });   // kept on the device at every key press
+  const t = e.target, { f, e: row } = t.dataset;   // kept on the device at every key press
+  if (f === 't') add({ type: 'top', k: typedDay || today(), i: +t.dataset.i, f: 't', v: t.value });
+  else if (row === 'first') { from = t; eve.ids.add(row); add({ type: 'top', k: addDays(eve.e, 1), i: 0, f: 't', v: t.value }); }
+  else if (row === 'line') { from = t; eve.ids.add(row); part('line', t.value); }
+  else return;
   clearTimeout(typing); typing = setTimeout(() => { render(); sync(); }, 800);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.f === 't') e.target.blur(); });
-document.addEventListener('focusout', e => { if (e.target.dataset?.f === 't') setTimeout(render); });
+const field = e => e.target.dataset?.f === 't' || /^(first|line)$/.test(e.target.dataset?.e);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && field(e)) e.target.blur(); });
+document.addEventListener('focusout', e => { if (!field(e)) return; if (e.target.dataset.e === 'first') planned(); setTimeout(render); });
 $('connect').addEventListener('submit', async e => {
   e.preventDefault();
   const m = /^([\w-]{20,})\.([\w-]{32,})$/.exec($('code').value.trim()), err = $('connectErr'), btn = $('connectBtn');
@@ -250,7 +293,7 @@ $('connect').addEventListener('submit', async e => {
 addEventListener('storage', e => {   // another tab changed something
   if (e.key === 'lt.snap') snap = read('lt.snap') || snap;
   if (e.key === 'lt.conf') conf = read('lt.conf');
-  render(); if (e.key?.startsWith(Q) && e.newValue) sync();
+  render(); if (isChange(e.key) && e.newValue) sync();
 });
 let dayShown = today(), left = 0;
 /** A new day, or back after a while: forget the picked day, so a tap never lands on the wrong date. */
@@ -260,7 +303,7 @@ addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focu
 addEventListener('pageshow', e => { if (e.persisted) { snap = read('lt.snap') || snap; conf = read('lt.conf'); awake = 0; wake(); } });   // Safari brings back a frozen page: what it remembers may be old
 onLeave(() => snap && state !== 'bad' ? conf : null, () => { const ops = bare(take()); return ops.length ? [{ action: 'sync', ops }] : []; });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); clearTimeout(timer); } });
-setInterval(() => { if (dayShown !== today()) { settleDay(); render(); sync(); } }, 15000);
+setInterval(() => { if (dayShown !== today()) { settleDay(); render(); sync(); } else if (evening.seen !== eveningOf()) render(); }, 15000);   // a new day, or the evening begins or ends
 
 document.querySelectorAll('[data-ic]').forEach(el => { if (el.dataset.ic) el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)); });
 $('legend').innerHTML = TYPES.map(t => `<span><i class="${t}"></i>${t}</span>`).join('');

@@ -1,10 +1,14 @@
 // Talking to the Sheet, and the waiting list of quick-view changes. Used by both screens.
-import { applyOps } from './logic.js';
-import { changed, ready, land, unsend, drop, pack, unpack } from './merge.js';
+import { applyOps, nearDay, keyOf, addDays } from './logic.js';
+import { changed, ready, land, unsend, drop, pack, unpack, apply, newDay } from './merge.js';
 export const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 export const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-export const Q = 'lt.q.';
-export const queue = () => Object.keys(localStorage).filter(k => k.startsWith(Q)).sort().map(read).filter(Boolean);
+/** Where a change waits. The evening card's own kinds have a drawer apart: a version of the app from before does not know them, and then leaves them waiting instead of stumbling over them. */
+export const slot = o => (/^(log|unlog|home|well|top)$/.test(o.type) ? 'lt.q.' : 'lt.e.') + o.id;
+/** The name of what a change is about, the one the Sheet keeps its time under. '' for a glass or a moved task: those add up. */
+export const partOf = o => o.type === 'top' ? o.f + o.i : o.type === 'set' ? o.f : o.type === 'well' ? 'well' : o.type === 'todo' ? 'todos.' + o.x : '';
+export const isChange = k => /^lt\.[qe]\./.test(k || '');
+export const queue = () => Object.keys(localStorage).filter(isChange).sort((a, b) => a.slice(5) < b.slice(5) ? -1 : 1).map(read).filter(Boolean);
 
 // An answer redraws the screen. While a finger is down it waits, or the tap would land on a button that was just replaced.
 let down = 0, touched = 0;
@@ -76,7 +80,7 @@ export function onLeave(conf, waiting) {
 /** Marks changes as sent and returns them in the form the Sheet expects. */
 export function take() {
   const ops = queue().slice(0, 100);
-  for (const o of ops) if (!o.tried) { o.tried = 1; write(Q + o.id, o); }
+  for (const o of ops) if (!o.tried) { o.tried = 1; write(slot(o), o); }
   return ops;
 }
 /** Removes the changes the Sheet confirmed. Returns the reasons for any it can never save. */
@@ -88,7 +92,7 @@ export function settle(ops, results = []) {
     if (x.st === 'bad') { if (!hold(op.id, op, x.why)) continue; bad.push(x.why); }
     const l = read('lt.last');
     if (x.st === 'dup' && l && l.ts === op.ts) write('lt.last', { ...l, ts: x.ts });
-    localStorage.removeItem(Q + op.id);
+    localStorage.removeItem(slot(op));
   }
   return bad;
 }
@@ -98,9 +102,25 @@ export const bare = ops => ops.map(({ tried, ...o }) => o);
 const P = 'lt.p.';
 export const planQueue = () => Object.keys(localStorage).filter(k => k.startsWith(P)).sort().map(read).filter(o => o && !o.cancel);
 /** Planner entries in the quick view's terms, so both screens show the same week at once. */
-export const asOps = list => list.map(o => { const a = o.args || {}; return o.kind === 'workout' ? { type: o.undo ? 'unlog' : 'log', t: a.type, k: a.date, ts: a.ts } : o.kind === 'tick' ? { type: 'tick', h: a.habit, k: a.date, on: a.on } : null; }).filter(Boolean);
+export const asOps = list => list.map(o => { const a = o.args || {}; return o.kind === 'workout' ? { id: o.n, type: o.undo ? 'unlog' : 'log', t: a.type, k: a.date, ts: a.ts } : o.kind === 'tick' ? { id: o.n, type: 'tick', h: a.habit, k: a.date, on: a.on } : null; }).filter(Boolean);
 /** The Sheet confirmed a planner entry: the quick view's saved copy gets it too, instead of waiting for the next check. */
 export function intoSnap(o) { const s = read('lt.snap'), ops = asOps([o]); if (s && ops.length) write('lt.snap', applyOps(s, ops)); }
+const near = k => { const T = keyOf(new Date()); return k >= addDays(T, -2) && k <= addDays(T, 1); };
+/** The same for a planner day, when the Sheet's copy of it is newer than the quick view's. */
+export function dayIntoSnap(id, o) { const s = read('lt.snap'), k = id.slice(2); if (s?.days && near(k) && o._t > s.now) { s.days[k] = nearDay(o); try { write('lt.snap', s); } catch {} } }
+let plan = null, own = {}, times = {};
+/** The saved copy with everything on top that waits on this device: ops, and what the planner changed. Of one thing the later change wins, wherever it was made. */
+export function withWaiting(snap, ops) {
+  const now = +localStorage.getItem('lt.pwait') ? localStorage.getItem('lt.plan') : null;
+  if (now !== plan) { plan = now; own = {}; times = {}; const S = now && read('lt.plan'); if (S?.settings) { unpack(S); for (const k in S.days) { const p = near(k) && changed(S, 'd-' + k); if (p) { own[k] = p; times[k] = S.at['d-' + k] || {}; } } } }
+  const days = { ...snap.days };
+  for (const k in own) {
+    const was = days[k] || {}, had = was.w || [], p = own[k], o = apply({ ...newDay(), ...was, ateWell: was.well, _w: had }, p);
+    if (p.add) { const left = p.add.water.filter(x => !had.includes(x[0])); o._w = [...had, ...left.map(x => x[0])]; o.water = left.reduce((n, x) => Math.min(40, Math.max(0, n + x[1])), was.water || 0); }
+    days[k] = nearDay(o);
+  }
+  return applyOps({ ...snap, days }, [...asOps(planQueue()), ...ops].filter(o => !(times[o.k]?.[partOf(o)]?.[0] > o.at)).sort((a, b) => a.id < b.id ? -1 : 1));
+}
 export const entryBody = o => ({ ...(o.kind === 'tick' || o.kind === 'study' ? { ...o.args, action: 'plan.' + o.kind } : { action: 'plan.entry', kind: o.kind, args: o.args, ...(o.undo ? { undo: true } : {}) }), cid: o.cid });
 /** Leaving the planner right after a tap used to leave that tap waiting until the planner was opened again. The quick view now sends it, unless a planner is open and does so itself. */
 export async function leftovers(conf) {
@@ -116,7 +136,7 @@ export async function leftovers(conf) {
       while (docs.length) {
         const part = docs.splice(0, size), r = await ask({ action: 'plan.save', docs: part });
         if (!r.ok) { if (part.length > 1) { docs.unshift(...part); size = 1; } else { const [{ k }] = part; unsend(S, k); const p = changed(S, k); if (!p) release(k); else if (!hold(k, { k, p }, r.why)) left++; keep(); } continue; }   // one day it cannot take must not hold back the others
-        for (const [k, , j] of r.store) { release(k); land(S, k, JSON.parse(j), part.find(d => d.k === k)); }
+        for (const [k, , j] of r.store) { const o = JSON.parse(j); release(k); land(S, k, o, part.find(d => d.k === k)); dayIntoSnap(k, o); }
         keep();
       }
     }
@@ -128,7 +148,7 @@ export const noPlanner = fn => navigator.locks ? navigator.locks.request('lt-pla
 /** Back on the waiting list. Today sends it with everything else. */
 export async function sendAgain(x) {
   const o = plainChange(x);                          // its place is freed first: a full device has no room for both
-  if (x.type) { release(x.key); write(Q + o.id, o); return true; }
+  if (x.type) { release(x.key); write(slot(o), o); return true; }
   return noPlanner(() => { release(x.key); if (x.kind) write(P + o.n, o); localStorage.setItem('lt.pwait', String((+localStorage.getItem('lt.pwait') || 0) + 1)); });
 }
 /** Removed for good. For a planner day this device then shows what the Sheet has. */

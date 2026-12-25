@@ -1,8 +1,8 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
-import { api, read, write, Q, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave, Failed, asFault, hold, release, refused, isHeld, plainChange, waitingSince } from './net.js';
+import { api, read, write, slot, partOf, dayIntoSnap, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave, Failed, asFault, hold, release, refused, isHeld, plainChange, waitingSince } from './net.js';
 import { diff, AREAS, defaultSettings, newDay, pack, unpack, changed, stamp, tap, ready, land, unsend, drop, join } from './merge.js';
 import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNow } from './ui.js';
-import { applyOps, byDay, streaks, greeting } from './logic.js';
+import { applyOps, byDay, streaks, greeting, nearDay } from './logic.js';
 import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights, CLEAR } from './grow.js';
 // .html redraws a card in place, changing only what differs
 Object.defineProperty(Element.prototype,'html',{set(h){morph(this,h)}});
@@ -31,7 +31,14 @@ function load(){try{S=JSON.parse(localStorage.getItem(LS))}catch(e){S=null}
   unpack(S);const d=defaultSettings();for(const k in d)if(S.settings[k]==null)S.settings[k]=d[k];
   for(const a of AREAS)if(S.settings.areas[a]==null)S.settings.areas[a]=5;
 }
-load();
+/** What Today knows and this copy does not yet: its newest answer from the Sheet, and the changes that still wait there. Both screens then agree before Google has answered.
+    Marked as a little older than the Sheet's own copy, so the first full read, right after this, always replaces it. */
+function fromToday(){const sn=read('lt.snap'),ops=queue().filter(o=>o.k&&/^(well|top|set|cup|todo|carry)$/.test(o.type));if(!sn||!sn.habits)return;
+  for(const k of new Set([...Object.keys(sn.days),...ops.map(o=>o.k)])){const id='d-'+k,b=S.base[id],own=ops.filter(o=>o.k===k),was=b&&b._t>sn.now?nearDay(b):sn.days[k];if(!own.length&&!(was&&'water' in was))continue;
+    const d=applyOps({sessions:[],days:was?{[k]:was}:{}},own).days[k],o={...newDay(),...b,_t:(b&&b._t)||0,_f:{...(b&&b._f)}};for(const f in d)o[{well:'ateWell',w:'_w'}[f]||f]=d[f];
+    for(const x of own){const n=partOf(x);if(n)o._f[n]=Math.max(o._f[n]||0,x.at)}
+    if(!diff(b,o,newDay())&&!diff(o,{...newDay(),...b},newDay()))continue;land(S,id,o);S.base[id]._t=o._t-1}}
+load();fromToday();
 
 let todayKey=keyOf(new Date());
 const peek=k=>S.days[k]||null;
@@ -67,7 +74,7 @@ async function flush(){if(flushing||keyBad||!dirty.size)return;const docs=[];
   saveLocal();if(!docs.length){setSync(true,'save');return}
   flushing=true;setSync();clearTimeout(retryT);let ok=false;
   try{const r=await api2({action:'plan.save',docs});ok=true;saveFails=0;let show=false;
-    for(const [k,,j] of r.store){const was=objFor(k),d=docs.find(d=>d.k===k),n=land(S,k,JSON.parse(j),d);release(k);if(changes(k))dirty.add(k);if(diff(was,n,{})||diff(n,was,{}))show=true;addedUp(k,d&&d.p,was,n)}
+    for(const [k,,j] of r.store){const was=objFor(k),d=docs.find(d=>d.k===k),o=JSON.parse(j),n=land(S,k,o,d);dayIntoSnap(k,o);release(k);if(changes(k))dirty.add(k);if(diff(was,n,{})||diff(n,was,{}))show=true;addedUp(k,d&&d.p,was,n)}
     saveLocal();if(show)safeRender();}
   catch(e){if(e instanceof Refused){ok=true;if(docs.length>1){solo=docs.length;docs.forEach(d=>dirty.add(d.k))}else{const [{k}]=docs;unsend(S,k);const p=changes(k);if(p)hold(k,{k,p},e.message);else release(k);saveLocal();toast('Not saved: '+e.message)}}else{   // one day it cannot take must not hold back the others: they go one by one
     docs.forEach(d=>dirty.add(d.k));setSync(false,'save',e);retryT=setTimeout(flush,Math.min(60000,2000*2**Math.min(saveFails++,5)))}}
@@ -79,13 +86,13 @@ function setSync(ok,part,e){if(ok===true){delete faults[part];for(const k in fau
   const f=trouble(),[word,dot]=pill(keyBad?'bad':f?'off':!fresh||flushing||q10run?'busy':'ok',waits(),f,refused().length);$('syncT').textContent=word;$('sync').className='sync '+(dot||'on');panelNow()}
 const savePanel=()=>statusPanel(()=>({n:waits(),since:waitingSince(),fault:trouble(),bad:refused()}),{
   now:async()=>{q10try=saveFails=0;clearTimeout(retryT);clearTimeout(q10T);await Promise.all([sendAll(),q10pump(),refreshSheet()])},
-  again:async x=>{const o=plainChange(x);release(x.key);if(x.type){write(Q+o.id,o);refreshSheet()}else if(x.kind){Q10.push(o);q10save();q10paint();q10pump()}else{dirty.add(x.k);saveLocal();flush()}setSync()},
+  again:async x=>{const o=plainChange(x);release(x.key);if(x.type){write(slot(o),o);refreshSheet()}else if(x.kind){Q10.push(o);q10save();q10paint();q10pump()}else{dirty.add(x.k);saveLocal();flush()}setSync()},
   forget:async x=>{release(x.key);if(x.p){drop(S,x.k);saveLocal();renderAll()}setSync()}});
 let pendingRender=false;
 function applyRemote(rows){let redraw=false;
   for(const [k,t,j] of rows||[]){if(k!=='settings'&&!/^d-\d{4}-\d\d-\d\d$/.test(k))continue;let o;try{o=JSON.parse(j)}catch(e){continue}
     if(S.base[k]&&(S.base[k]._t||0)>=(o._t||t))continue;                 // an answer older than what we already have
-    const mine=changes(k),was=objFor(k),n=land(S,k,o);if(mine){release(k);if(changes(k))dirty.add(k)}if(!was||diff(was,n,{})||diff(n,was,{}))redraw=true;addedUp(k,mine,was,n)}
+    const mine=changes(k),was=objFor(k),n=land(S,k,o);dayIntoSnap(k,o);if(mine){release(k);if(changes(k))dirty.add(k)}if(!was||diff(was,n,{})||diff(n,was,{}))redraw=true;addedUp(k,mine,was,n)}
   saveLocal();if(redraw)safeRender()}
 function safeRender(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='checkbox'&&a.type!=='range'){pendingRender=true;return}renderAll()}
 document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){pendingRender=false;renderAll()}},50)});
@@ -225,7 +232,7 @@ function gApply(){if(!SH||!SH.w)return;if(!SH._w0){SH._w0=Object.assign({},SH.w)
  const sn=read('lt.snap'),newer=sn&&sn.sessions&&!!sn.test===!!SH.test&&sn.now>(SH.at||0)&&keyOf(monday(new Date(sn.now)))===keyOf(mon);let had=null;
  if(newer){had=new Set(sn.sessions.map(x=>x[2]));const by=byDay(applyOps(sn,queue()).sessions),dn=DOW.map((_,i)=>by[keyOf(addDays(mon,i))]||[]);w.gym_done=dn.flat().length;w.week_done=dn.map(x=>x.join('+')).join('/');w.trained_today=(by[todayKey]||[]).length?'yes':'no';w.today_session=(by[todayKey]||[]).join(', ')}
  const dnOf=()=>{const a=String(w.week_done||'').split('/');while(a.length<7)a.push('');return a};
- (newer?Q10:[...ops,...Q10]).forEach(o=>{if(o.cancel||(newer&&o.kind==='workout'&&had.has(o.args.ts)===!o.undo))return;const g=o.kind,x=o.args||{},dk=x.date||todayKey,sign=o.undo?-1:1;
+ [...ticked(),...[...quickTicks(),...(newer?[]:ops),...Q10].sort((a,b)=>a.n<b.n?-1:1)].forEach(o=>{if(o.cancel||(newer&&o.kind==='workout'&&had.has(o.args.ts)===!o.undo))return;const g=o.kind,x=o.args||{},dk=x.date||todayKey,sign=o.undo?-1:1;
   if(g==='workout'&&q10wk(dk)){w.gym_done=Math.max(0,(+w.gym_done||0)+sign);const dn=dnOf(),i=Math.round((parseKey(dk)-mon)/864e5);if(i>=0&&i<7){const t=String(dn[i]).replace(/^✓\s*/,'').split(/[+\s]+/).filter(Boolean);if(sign>0)t.push(x.type);else{const j=t.lastIndexOf(x.type);if(j>=0)t.splice(j,1)}dn[i]=t.join('+')}w.week_done=dn.join('/');
    if(dk===todayKey){if(sign>0){w.trained_today='yes';w.today_session=x.type}else if(!dn[(parseKey(todayKey)-mon)/864e5|0])w.trained_today='no'}}
   else if(g==='food'&&x.meal&&dk===todayKey)w.today_meals=Math.max(0,(+w.today_meals||0)+sign);
@@ -233,7 +240,10 @@ function gApply(){if(!SH||!SH.w)return;if(!SH._w0){SH._w0=Object.assign({},SH.w)
   else if(g==='tick')SH.habits.forEach(h=>{if(h.opt===x.habit)for(const k in h.days)if(h.days[k][0]===x.date)h.days[k][2]=h.days[k][3]=x.on;if(h.opt===x.habit&&h.log)growTick(h,x.date,x.on);if(h.opt===x.habit&&h.date===x.date){if(x.on!==h.done)h.streak=Math.max(0,h.streak+(x.on?1:-1));h.done=h.mine=x.on}})
   else if(g==='study'&&SH.learn){SH.learn.hoursWeek+=x.hours;SH.learn.inProgress.forEach(c=>{if(c.name===x.course)c.week+=x.hours})}});
  SH.w=w}
-const quickLogs=()=>queue().filter(o=>o.type==='log'||o.type==='unlog').map(o=>({kind:'workout',undo:o.type==='unlog',args:{type:o.t,date:o.k,ts:o.ts}}));
+const quickLogs=()=>queue().filter(o=>o.type==='log'||o.type==='unlog').map(o=>({n:o.id,kind:'workout',undo:o.type==='unlog',args:{type:o.t,date:o.k,ts:o.ts}}));
+/** Habits ticked on Today: those the Sheet has but these numbers do not know yet, and those still on their way. */
+const ticked=()=>{const sn=read('lt.snap');if(!sn||!sn.habits||!!sn.test!==!!SH.test||!(sn.now>(SH.at||0)))return [];return sn.habits.flatMap(x=>{const h=SH.habits.find(h=>h.opt===x.h);return h?Object.values(h.days||{}).filter(([at,,done,mine])=>at>=keyOf(addDays(new Date(sn.now),-2))&&!x.f.includes(at)&&x.t.includes(at)!==!!mine).map(([at])=>({kind:'tick',args:{habit:x.h,date:at,on:x.t.includes(at)}})):[]})};
+const quickTicks=()=>queue().filter(o=>o.type==='tick').map(o=>({n:o.id,kind:'tick',args:{habit:o.h,date:o.k,on:o.on}}));
 /** Every session this device knows of, sent or not. */
 const sessions=()=>applyOps(read('lt.snap')||{sessions:[],goal:3},[...queue(),...asOps(Q10.filter(o=>!o.cancel))]).sessions;
 function q10paint(){try{gApply();rHabits();rLearn();rGym();rHero();rLT();rRituals();rDate();rWeek();rGrow()}catch(e){}}
@@ -521,7 +531,7 @@ onLeave(()=>keyBad?null:conf,()=>{const same=o=>o.kind==='tick'?o.args.date+o.ar
 try{const c=read(SHK);if(c&&c.habits)setSheet(c,true)}catch(e){}
 renderAll();go(location.hash.slice(1)||'life',false);
 let lateT=0;
-addEventListener('storage',e=>{if(/^lt\.(bad|q)\./.test(e.key||''))setSync();if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])join(S,k,o,flushing||dirty.has(k));if(o.tm&&!(S.tm&&S.tm.end===o.tm.end&&S.tm.logged>o.tm.logged))S.tm=o.tm;setSync();safeRender();clearTimeout(lateT);if(waitingDocs().length)lateT=setTimeout(sendAll,4000)}   // the tab that made a change sends it. Still waiting 4 seconds later: that tab was closed, so this one does
+addEventListener('storage',e=>{if(/^lt\.(bad|q|e)\./.test(e.key||''))setSync();if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])join(S,k,o,flushing||dirty.has(k));if(o.tm&&!(S.tm&&S.tm.end===o.tm.end&&S.tm.logged>o.tm.logged))S.tm=o.tm;setSync();safeRender();clearTimeout(lateT);if(waitingDocs().length)lateT=setTimeout(sendAll,4000)}   // the tab that made a change sends it. Still waiting 4 seconds later: that tab was closed, so this one does
   if(e.key===LT){const s=read(LT);if(s&&s.dur){TM=s;rFocus()}}});   // started, paused or reset in another tab
 for(const k of ['settings',...Object.keys(S.days).map(x=>'d-'+x)])if(todo(k))dirty.add(k);
 if(conf){setSync();flush();q10pump();refreshSheet()}
