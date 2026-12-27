@@ -149,22 +149,69 @@ function rHero(){const el=$('c-hero');if(!el)return;const now=new Date(),g=greet
   const line=hs.length&&hd===hs.length?'Every habit done today. Nice work.':q&&q.done?qt('hero'):hs.length?`${hs.length-hd} habit${hs.length-hd===1?'':'s'} left for today.`:'A fresh day. Start small.';
   el.html=`<div class="herow"><div class="hleft"><div class="mut hdate">${date}</div><div class="hgreet">${g}${who()}</div><div class="hline">${line}</div></div>
    <div class="hrings">${ring(hs.length?hd/hs.length:0,'hgA',`${hd}/${hs.length}`,'Habits')}${ring(d.water/wt,'hgB',`${d.water}/${wt}`,'Water')}${ring(xpP,'hgC',`L${+w.level||1}`,'XP')}${q?ring(clamp(q.streak/([7,30,90].find(x=>x>q.streak)||90),0,1),'hgD',`<span class="flame">🔥</span>${q.streak}`,esc(qt('ring'))):''}${m?ring(+m['Budget']?clamp((+m['Everyday']||0)/(+m['Budget']),0,1):0,'hgE',Math.round(((+m['Everyday']||0)/(+m['Budget']||1))*100)+'%','Budget'):''}</div></div>`}
+/* Learning: courses, books, videos, anything. The list is in the Sheet; what is still on its way is put on top of it (lApply). */
+const LST=[['in progress','Doing now'],['not started','Planned'],['want','Someday'],['completed','Finished'],['dropped','Stopped']];
+const lWord=st=>(LST.find(x=>x[0]===st)||LST[1])[1],lSame=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
+const hf=x=>{x=Math.round((+x||0)*100)/100;return x&&x<1?Math.round(x*60)+' min':(x%1?x.toFixed(x*4%1?2:1).replace(/0$/,''):x)+' h'};
+const df=k=>{if(!k)return '';const p=k.split('-');return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
+const lOf=n=>{const L=SH&&SH.learn;return L?(L.list||L.inProgress).find(c=>lSame(c.name,n)):null};
+function lStudied(L,c,h,k){if(c)c.spent=(c.spent||0)+h;if(!q10wk(k))return;L.hoursWeek+=h;if(c)c.week+=h}
+function lApply(L,x){const at=L.list.findIndex(c=>lSame(c.name,x.add?x.set.name:x.course));
+  if(x.add){if(at>=0)return;const c={name:'',platform:'',status:'',progress:null,target:'',hours:null,week:0,spent:0,notes:'',...x.set};L.list.push(c);if(x.spent)lStudied(L,c,x.spent,x.day)}
+  else if(at>=0){if(x.del)L.list.splice(at,1);else Object.assign(L.list[at],x.set)}}
+function lTally(L){const of=st=>L.list.filter(c=>c.status===st);L.inProgress=of('in progress');L.done=of('completed').length;L.total=L.list.length;L.next=[...of('not started'),...of('want')].filter(c=>c.target>=todayKey).sort((a,b)=>a.target<b.target?-1:1)[0]||null}
+function lSend(args,label){Q10.push({cid:'k'+uid()+uid(),kind:'course',args:{...args,at:Date.now()},label});q10save();q10paint();q10pump()}
 function rLearn(){const el=$('c-learn');if(!el)return;
   if(!SH){el.html='<div class="lbl">Learning</div><div class="skel"><i style="width:62%"></i><i></i></div>';return}
   const L=SH.learn;if(!L){el.html='<div class="lbl">Learning</div><div class="empty">The learning tab isn\'t in your sheet.</div>';return}
-  const hf=x=>{x=Math.round((+x||0)*100)/100;return (x%1?x.toFixed(x*4%1?2:1).replace(/0$/,''):x)+' h'};
-  const df=k=>{if(!k)return '';const p=k.split('-');return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
-  const tk=keyOf(new Date());
-  const items=L.inProgress.map((c,i)=>{const p=c.progress==null?null:clamp(c.progress,0,1),late=c.target&&c.target<tk;
-    return `<div class="lc"><div class="spread"><b class="lcn">${esc(c.name)}</b><span class="mut lcp">${p==null?'progress not given':Math.round(p*100)+'%'}</span></div>
-    <div class="mut lcm">${esc(c.platform)}${c.target?` · target ${df(c.target)}${late?' (passed)':''}`:' · no target date'}${c.week?` · ${hf(c.week)} this week`:''}</div>
+  const own=!!L.list;                                         // an older API sends no list: then nothing can be added
+  const items=L.inProgress.map(c=>{const p=c.progress==null?null:clamp(c.progress,0,1),late=c.target&&c.target<todayKey,n=`data-c="${esc(c.name)}"`;
+    return `<div class="lc"><div class="spread">${own?`<button class="lcn" data-a="ledit" ${n}>${esc(c.name)}</button>`:`<b class="lcn">${esc(c.name)}</b>`}<span class="mut lcp">${p==null?'progress not given':Math.round(p*100)+'%'}</span></div>
+    <div class="mut lcm">${[esc(c.platform),c.target?`target ${df(c.target)}${late?' (passed)':''}`:'no target date',c.week?hf(c.week)+' this week':''].filter(Boolean).join(' · ')}</div>
     ${p==null?'':`<div class="track"><div class="fill" style="width:${p*100}%"></div></div>`}
-    <div class="acts"><button class="btn sm" data-a="study" data-i="${i}" data-h="0.5">+30 min</button><button class="btn sm" data-a="study" data-i="${i}" data-h="1">+1 h</button></div></div>`}).join('');
+    <div class="acts"><button class="btn sm" data-a="study" ${n} data-h="0.5">+30 min</button><button class="btn sm" data-a="study" ${n} data-h="1">+1 h</button>${own?`<button class="btn sm" data-a="ltime" ${n} aria-label="Log another amount of time">Other</button><button class="btn sm" data-a="lfin" ${n}>Finished</button>`:''}</div></div>`}).join('');
   el.html=`<div class="spread lbl"><span>Learning</span></div>
-   <div class="lhead"><div><div class="big2">${hf(L.hoursWeek)}</div><div class="mut" style="font-size:13px">studied this week</div></div><div><div class="big2">${L.inProgress.length}</div><div class="mut" style="font-size:13px">in progress</div></div><div><div class="big2">${L.done}<span class="mut" style="font-size:16px"> / ${L.total}</span></div><div class="mut" style="font-size:13px">done</div></div></div>
+   <div class="lhead"><div><div class="big2">${hf(L.hoursWeek)}</div><div class="mut" style="font-size:13px">studied this week</div></div><div><div class="big2">${L.inProgress.length}</div><div class="mut" style="font-size:13px">in progress</div></div><div><div class="big2" id="lDone">${L.done}<span class="mut" style="font-size:16px"> / ${L.total}</span></div><div class="mut" style="font-size:13px">done</div></div></div>
    <div class="lgrid">${items||'<div class="empty">Nothing in progress right now.</div>'}</div>
    ${L.next?`<div class="row2 mut lnext"><span>Next up: ${esc(L.next.name)}</span><span>${df(L.next.target)}</span></div>`:''}
-   <div class="acts"><a class="btn sm" href="${esc(L.url)}" target="_blank" rel="noopener">Open learning tab</a></div>`}
+   <div class="acts">${own?`<button class="btn sm pri" data-a="ladd">Add something you learn</button><button class="btn sm" data-a="lall">See all ${L.total}</button>`:''}<a class="btn sm" href="${esc(L.url)}" target="_blank" rel="noopener">Open learning tab</a></div>`}
+/** Everything on the list, by where you are with it. */
+function learnAll(){const L=SH.learn,by=(a,b)=>(a.target||'9')<(b.target||'9')?-1:1;
+  openSheet(`<h3>Everything you learn</h3>${LST.map(([st,w])=>{const c=L.list.filter(c=>c.status===st||(st==='not started'&&!LST.some(x=>x[0]===c.status)));if(st==='not started')c.sort(by);
+    return c.length?`<div class="llist"><div class="mut lgr">${w} <span>${c.length}</span></div>${c.map(c=>`<button class="lrow" data-a="ledit" data-c="${esc(c.name)}"><b>${esc(c.name)}</b><span class="mut">${[esc(c.platform),st==='completed'?(/^Finished \d{1,2} \w{3} \d{4}/.exec(c.notes)||[''])[0]:st!=='dropped'&&c.target?'by '+df(c.target):'',c.spent?hf(c.spent)+' studied':''].filter(Boolean).join(' · ')}</span></button>`).join('')}</div>`:''}).join('')}
+   <div class="acts"><button class="btn" data-close>Close</button><button class="btn pri" data-a="ladd">Add</button></div>`)}
+const FIN=/^(Finished|Earned) \d{1,2} \w{3} \d{4}\.?\s*/;
+/** Add (no name) or edit. st: opens with that status already picked. */
+function learnSheet(name,st){const L=SH&&SH.learn;if(!L||!L.list)return;const c=name?lOf(name):null;if(name&&!c)return;
+  const was=c?c.status:'',opt=(on,html)=>`<div data-on="${on}">${html}</div>`,pct=c&&c.progress!=null?Math.round(c.progress*100):null;
+  openSheet(`<h3>${c?'Edit':'Add something you learn'}</h3><form data-f="learn" class="lform" novalidate>
+   <label>What<input name="name" maxlength="160" autocomplete="off" value="${esc(c?c.name:'')}" placeholder="A course, a book, a video, a workshop"></label>
+   <label>Where, optional<input name="platform" maxlength="80" autocomplete="off" list="lwhere" value="${esc(c?c.platform:'')}" placeholder="Udemy, YouTube, at work"></label><datalist id="lwhere">${[...new Set(L.list.map(x=>x.platform).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+   <div class="lst${c?'':' four'}" role="group" aria-label="Where you are with it">${LST.filter(x=>c||x[0]!=='dropped').map(([v,w])=>`<button type="button" class="pill" data-a="lst" data-v="${v}">${w}</button>`).join('')}</div>
+   ${opt('in progress',`<label><span>Progress: <span id="lPct">${pct==null?'not given':pct+'%'}</span></span><input type="range" name="pct" min="0" max="100" step="5" value="${pct||0}" style="--p:${pct||0}%"></label>`)}
+   ${was==='completed'?'':opt('completed',`<div class="two"><label>Finished on<input type="date" name="day" max="${todayKey}" value="${todayKey}"></label>${c?'':'<label>Hours you spent, optional<input name="spent" inputmode="decimal" autocomplete="off" placeholder="e.g. 3"></label>'}</div>${c?'':'<small class="mut">The hours count as studied on that day.</small>'}`)}
+   ${opt('in progress,not started,want',`<div class="two"><label>Finish by, optional<input type="date" name="target" value="${esc(c?c.target:'')}"></label><label>Hours it takes, optional<input name="hours" inputmode="decimal" autocomplete="off" value="${c&&c.hours!=null?c.hours:''}"></label></div>`)}
+   <label>Notes, optional<textarea name="notes" rows="2" maxlength="560">${esc(c?c.notes:'')}</textarea></label>
+   <div class="acts">${c?`<button type="button" class="btn danger" data-a="ldel" data-c="${esc(c.name)}">Remove</button>`:''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`);
+  const f=$('sheet').querySelector('form');f.course=c;f.elements.pct.addEventListener('input',e=>{const x=e.target;x.touched=true;x.style.setProperty('--p',x.value+'%');$('lPct').textContent=x.value+'%'});lPick(st||was||'in progress')}
+function lPick(st){const f=$('sheet').querySelector('form');f.st=st;f.querySelectorAll('.lst .pill').forEach(b=>{const on=b.dataset.v===st;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});f.querySelectorAll('[data-on]').forEach(x=>{x.hidden=!x.dataset.on.split(',').includes(st)})}
+function learnSave(f){const c=f.course,st=f.st,v=n=>{const x=f.elements[n];return x&&!x.closest('[data-on][hidden]')?x.value.trim():null},set={},name=v('name').replace(/\s+/g,' ');
+  const number=(n,min,max,why)=>{const t=v(n);if(!t)return null;const x=+t.replace(',','.');if(!(x>=min&&x<=max)){toast(why);f.elements[n].focus();throw f}return Math.round(x*100)/100};
+  const put=(k,x)=>{if(c?c[k]!==x:x!==''&&x!=null)set[k]=x};
+  if(!name){toast('Give it a name.');f.elements.name.focus();return}
+  const same=lOf(name);if(same&&same!==lOf(c?c.name:'')){toast('"'+same.name+'" is already in your list.');return}
+  try{
+    put('name',name);put('platform',v('platform'));put('status',st);if(v('hours')!=null)put('hours',number('hours',.1,2000,'Write the hours as a number.'));if(v('target')!=null)put('target',v('target'));if(f.elements.pct.touched&&v('pct')!=null)put('progress',+v('pct')/100);
+    let notes=v('notes');const newly=st==='completed'&&(!c||c.status!==st),day=v('day')||todayKey,spent=newly&&!c?number('spent',.08,500,'Write the hours you spent as a number.'):null;
+    if(newly&&day>todayKey){toast('That day is still to come.');return}
+    if(newly){put('progress',1);notes=('Finished '+df(day).replace('Sept','Sep')+'. '+notes.replace(FIN,'')).trim()}else if(c&&c.status==='completed'&&st!=='completed')notes=notes.replace(FIN,'');
+    put('notes',notes);closeSheet();if(!Object.keys(set).length)return;
+    lSend(c?{course:c.name,set}:{add:true,set,...(spent?{spent,day}:{})},(c?'Change: ':'New: ')+name);
+    if(newly){pop($('lDone'));const n=SH.learn.done;toast('Finished: '+name+(n>1?'. That makes '+n+'.':'.'))}else toast(c?'Saved: '+name:'Added: '+name);
+  }catch(e){if(e!==f)throw e}}
+function learnTime(name){const c=lOf(name);if(!c)return;openSheet(`<h3>Time on ${esc(c.name)}</h3><form data-f="ltime" class="lform" novalidate><div class="two"><label>Hours<input name="h" inputmode="decimal" autocomplete="off" placeholder="0"></label><label>Minutes<input name="m" inputmode="numeric" autocomplete="off" placeholder="0"></label></div><label>Day<input type="date" name="day" max="${todayKey}" value="${todayKey}"></label><div class="acts"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`);$('sheet').querySelector('form').course=c}
+function learnTimeSave(f){const n=k=>+(f.elements[k].value.trim().replace(',','.')||0),h=Math.round((n('h')+n('m')/60)*100)/100,day=f.elements.day.value||todayKey;if(!(h>=.08&&h<=12)){toast('Log between 5 minutes and 12 hours.');return}if(day>todayKey){toast('That day is still to come.');return}closeSheet();study(f.course.name,h,day)}
+function study(name,hours,date){Q10.push({cid:'s'+uid()+uid(),kind:'study',args:{course:name,hours,date}});q10save();q10paint();toast('Logged '+hf(hours)+' on '+name);q10pump()}
 function ringSVG(size,stroke,pct,id){const r=(size-stroke)/2,c=2*Math.PI*r,o=c*(1-clamp(pct,0,1));
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(-90deg)"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="${stroke}"/><circle class="ring" cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="url(#${id})" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${o}" style="filter:drop-shadow(0 0 6px rgba(167,139,250,.55))"/></svg>`}
 function listProgress(d){const hs=SH?SH.habits.filter(h=>h.today):[];const tops=d.top.filter(x=>x.t.trim());
@@ -226,7 +273,7 @@ function roll(w){const was=SH.at?keyOf(new Date(SH.at)):todayKey,gone=Math.round
   for(const h of SH.habits){for(let i=gone-1;i>=0;i--){const k=keyOf(addDays(parseKey(todayKey),-i)),at=h.prev?keyOf(addDays(parseKey(k),-1)):k;h.date=at;if(h.days&&!h.days[k])h.days[k]=[at,due(h,at),false,false];if(h.log!=null)h.log+=!i&&due(h,at)?'0':'-'}
     h.today=due(h,todayKey);h.done=h.mine=h.risk=false}
   w.trained_today='no';w.today_session='';w.today_meals=0;w.mission_alert='';
-  if(+monday(parseKey(was))!==+monday(parseKey(todayKey))){w.gym_done=w.week_xp=w.week_score=0;w.week_done='//////';if(SH.learn){SH.learn.hoursWeek=0;SH.learn.inProgress.forEach(c=>{c.week=0})}}}
+  if(+monday(parseKey(was))!==+monday(parseKey(todayKey))){w.gym_done=w.week_xp=w.week_score=0;w.week_done='//////';if(SH.learn){SH.learn.hoursWeek=0;(SH.learn.list||SH.learn.inProgress).forEach(c=>{c.week=0})}}}
 function gApply(){if(!SH||!SH.w)return;if(!SH._w0){SH._w0=Object.assign({},SH.w);SH._h0=structuredClone(SH.habits);SH._l0=structuredClone(SH.learn||null)}SH.habits=structuredClone(SH._h0);SH.learn=structuredClone(SH._l0);const w=Object.assign({},SH._w0);roll(w);const mon=monday(parseKey(todayKey)),ops=quickLogs();
  // the quick view may know newer sessions than these numbers: count from its copy, then add what is still on its way
  const sn=read('lt.snap'),newer=sn&&sn.sessions&&!!sn.test===!!SH.test&&sn.now>(SH.at||0)&&keyOf(monday(new Date(sn.now)))===keyOf(mon);let had=null;
@@ -238,7 +285,9 @@ function gApply(){if(!SH||!SH.w)return;if(!SH._w0){SH._w0=Object.assign({},SH.w)
   else if(g==='food'&&x.meal&&dk===todayKey)w.today_meals=Math.max(0,(+w.today_meals||0)+sign);
   else if(g==='weight'&&sign>0)w.weight_last=x.kg
   else if(g==='tick')SH.habits.forEach(h=>{if(h.opt===x.habit)for(const k in h.days)if(h.days[k][0]===x.date)h.days[k][2]=h.days[k][3]=x.on;if(h.opt===x.habit&&h.log)growTick(h,x.date,x.on);if(h.opt===x.habit&&h.date===x.date){if(x.on!==h.done)h.streak=Math.max(0,h.streak+(x.on?1:-1));h.done=h.mine=x.on}})
-  else if(g==='study'&&SH.learn){SH.learn.hoursWeek+=x.hours;SH.learn.inProgress.forEach(c=>{if(c.name===x.course)c.week+=x.hours})}});
+  else if(g==='study'&&SH.learn)lStudied(SH.learn,lOf(x.course),x.hours,dk)
+  else if(g==='course'&&SH.learn&&SH.learn.list)lApply(SH.learn,x)});
+ if(SH.learn&&SH.learn.list)lTally(SH.learn);
  SH.w=w}
 const quickLogs=()=>queue().filter(o=>o.type==='log'||o.type==='unlog').map(o=>({n:o.id,kind:'workout',undo:o.type==='unlog',args:{type:o.t,date:o.k,ts:o.ts}}));
 /** Habits ticked on Today: those the Sheet has but these numbers do not know yet, and those still on their way. */
@@ -455,7 +504,14 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-t
   else if(a==='delplan'){const d=P();dropBlock(d,t.dataset.id);touchDay(pKey());rPlan();rWeek()}else if(a==='pday'){planOff=+t.dataset.v?1:0;$('dump').value=P().dump||'';rDate();rTop();rPlan();rTodo()}
 
   else if(a==='deltodo'){const d=P();d.todos=d.todos.filter(x=>x.id!==t.dataset.id);touchDay(pKey());rTodo();rDate()}
-  else if(a==='study'){const L=SH&&SH.learn,c=L&&L.inProgress[+t.dataset.i],hh=+t.dataset.h;if(!c||twice('study'+c.name+hh))return;Q10.push({cid:'s'+uid()+uid(),kind:'study',args:{course:c.name,hours:hh,date:todayKey}});q10save();q10paint();toast('Logged '+(hh<1?Math.round(hh*60)+' min':hh+' h')+' on '+c.name);q10pump()}
+  else if(a==='study'){const c=lOf(t.dataset.c),hh=+t.dataset.h;if(c&&!twice('study'+c.name+hh))study(c.name,hh,todayKey)}
+  else if(a==='ladd')learnSheet()
+  else if(a==='lall')learnAll()
+  else if(a==='ledit')learnSheet(t.dataset.c)
+  else if(a==='lfin')learnSheet(t.dataset.c,'completed')
+  else if(a==='ltime')learnTime(t.dataset.c)
+  else if(a==='lst')lPick(t.dataset.v)
+  else if(a==='ldel'){const n=t.dataset.c;confirmSheet('"'+esc(n)+'" leaves your list. The hours you logged for it stay in your Sheet.',()=>{lSend({course:n,del:true},'Remove: '+n);toast('Removed: '+n)})}
   else if(a==='sheetref'){if(keyBad){localStorage.removeItem('lt.conf');location.replace('./');return}if(trouble()||waits()||refused().length){savePanel();return}t.disabled=true;refreshSheet().then(()=>{t.disabled=false;toast(trouble()?faultText(trouble())+' Showing the last copy.':'Updated from your sheet')})} else if(a==='hday'){pickOf(t.dataset.w);PICK[t.dataset.w]=t.dataset.v;({hab:rHabits,quit:rLT,rit:rRituals})[t.dataset.w]()} else if(a==='gday'){GYM.day=t.dataset.v===todayKey?'':t.dataset.v;rGym();const b=document.querySelector('#c-gym [data-k="workout"]');if(b&&b.scrollIntoView)b.scrollIntoView({block:'nearest',behavior:'smooth'})} else if(a==='gtype'){GYM.type=t.dataset.v;GYM.min=GDEF[GYM.type]||45;rGym()} else if(a==='gfeel'){const n=+t.dataset.v;GYM.feel=GYM.feel===n?0:n;rGym()} else if(a==='glog'){const k=t.dataset.k;if(k==='workout'&&!GYM.type)toast('Pick Push, Pull, Legs or Cardio first.');else if(k==='workout')gLog('workout',{type:GYM.type,min:+GYM.min,feel:GYM.feel,date:GYM.day||undefined},t);else if(k==='food')gLog('food',{prot:gTotal(),meal:GYM.meal,note:gNote()},t);else if(k==='weight')gLog('weight',{kg:GYM.kg},t)} else if(a==='gq'){const i=+t.dataset.i,x=GYM.plate[i];if(x){x.q=Math.round((x.q+ +t.dataset.v)*2)/2;if(x.q<=0)GYM.plate.splice(i,1)}rGym()} else if(a==='gpm'){gLog('food',{prot:0,meal:true,note:'Protein meal',_lab:'Protein meal'},t)} else if(a==='gpick'){GYM.open=!GYM.open;rGym()} else if(a==='gundo'){if(!lastLog)return;t.disabled=true;gUndoTap();return}
 
 
@@ -475,6 +531,8 @@ document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.f;if(!k)retu
   else if(k==='sleep'){const v=String(fd.get('h')).trim();d.sleep=v===''?null:clamp(Math.round(num(v)*4)/4,0,24);touchDay();rSleep();rWeek();toast(d.sleep==null?'Sleep cleared':'Logged '+d.sleep+'h of sleep')}
   else if(k==='hab'){const n=String(fd.get('n')).trim();if(!n)return;const b=f.querySelector('button');b.disabled=true;api2({action:'plan.habit',name:n}).then(r=>{const sh=r.sheet;f.reset();b.disabled=false;setSheet(sh);toast('Habit added to your sheet')}).catch(e=>{b.disabled=false;toast('Not added. '+(e instanceof Refused?e.message:faultText(asFault(e))))})}
   else if(k==='todo'){const n=String(fd.get('t')).trim();if(!n)return;const d=P();d.todos.push({id:uid(),t:n,done:false});touchDay(pKey());rTodo();rDate();setTimeout(()=>{const i=document.querySelector('#c-todo input[name=t]');i&&i.focus()},0)}
+  else if(k==='learn')learnSave(f)
+  else if(k==='ltime')learnTimeSave(f)
   else if(k==='goal'){const n=String(fd.get('n')).trim();if(!n)return;S.settings.goals.push({id:uid(),name:n,pct:0});touchSet();rGoals()}
 });
 $('wPrev').onclick=()=>{wStart=addDays(wStart,-7);rWeek()};

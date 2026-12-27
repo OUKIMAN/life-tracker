@@ -121,7 +121,7 @@ export function withWaiting(snap, ops) {
   }
   return applyOps({ ...snap, days }, [...asOps(planQueue()), ...ops].filter(o => !(times[o.k]?.[partOf(o)]?.[0] > o.at)).sort((a, b) => a.id < b.id ? -1 : 1));
 }
-export const entryBody = o => ({ ...(o.kind === 'tick' || o.kind === 'study' ? { ...o.args, action: 'plan.' + o.kind } : { action: 'plan.entry', kind: o.kind, args: o.args, ...(o.undo ? { undo: true } : {}) }), cid: o.cid });
+export const entryBody = o => ({ ...(o.kind === 'tick' || o.kind === 'study' || o.kind === 'course' ? { ...o.args, action: 'plan.' + o.kind } : { action: 'plan.entry', kind: o.kind, args: o.args, ...(o.undo ? { undo: true } : {}) }), cid: o.cid });
 /** Leaving the planner right after a tap used to leave that tap waiting until the planner was opened again. The quick view now sends it, unless a planner is open and does so itself. */
 export async function leftovers(conf) {
   if (!navigator.locks || !(+localStorage.getItem('lt.pwait'))) return;

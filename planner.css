@@ -254,6 +254,12 @@ h1{font-size:20px;font-weight:700;letter-spacing:-.025em;line-height:1.1}
 .learn .lcp,.learn .lcm{font-size:12.5px;white-space:nowrap}
 .learn .lcm{white-space:normal}
 .learn .acts{display:flex;gap:8px;flex-wrap:wrap}
+.learn button.lcn{font-weight:700;text-align:left;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px;min-width:0;overflow-wrap:anywhere}
+.lform{display:flex;flex-direction:column;gap:12px}.lform [hidden]{display:none}.lform input,.lform textarea{min-width:0;box-sizing:border-box}.lform input[type=date]{-webkit-appearance:none;appearance:none;min-height:44px;text-align:left}.lform input[type=date]::-webkit-date-and-time-value{text-align:left}.lform small{display:block;margin-top:6px;font-size:12px}.lform .two{align-items:end}.lform .two input{height:46px}
+.lform input,.lform textarea{color:var(--ink)}.lst{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.lst .pill{grid-column:span 2;padding:0 4px;font-size:14px}.lst .pill:nth-child(n+4),.lst.four .pill{grid-column:span 3}
+.learn .lc .acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));margin-top:auto}.learn .lc .btn{padding:6px 2px;white-space:nowrap}@media(max-width:360px){.learn .lc .acts{grid-template-columns:1fr 1fr}}@media(max-width:639px){.learn>.acts .btn{flex:1}.learn>.acts .pri{flex:1 0 100%}}
+.llist{display:flex;flex-direction:column;gap:2px}.lgr{font-size:12px;font-weight:700;padding-bottom:4px}.lgr span{opacity:.6}
+.lrow{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);margin-bottom:4px;min-width:0}.lrow b{font-size:14px;line-height:1.3;overflow-wrap:anywhere}.lrow span{font-size:12.5px}.lrow:active{background:rgba(255,255,255,.08)}
 .learn .row2{display:flex;justify-content:space-between;gap:10px;font-size:13px}
 /* money */
 .mon .acts{justify-content:flex-start}
