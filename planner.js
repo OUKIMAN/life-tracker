@@ -3,6 +3,7 @@ import { api, read, write, slot, partOf, dayIntoSnap, take, settle, bare, autoUp
 import { diff, AREAS, defaultSettings, newDay, pack, unpack, changed, stamp, tap, ready, land, unsend, drop, join } from './merge.js';
 import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNow } from './ui.js';
 import { applyOps, byDay, streaks, greeting, nearDay } from './logic.js';
+import { calInit, calOn, calCheck, calTick, calAwake, calWeek, calDay, lanes, laneCss, calLine, calConnect, calMenu, calStop, calEvent, calBell } from './calendar.js';
 import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights, CLEAR } from './grow.js';
 // .html redraws a card in place, changing only what differs
 Object.defineProperty(Element.prototype,'html',{set(h){morph(this,h)}});
@@ -112,9 +113,9 @@ async function refreshSheet(){if(loading||keyBad)return;loading=true;lastRef=Dat
 let lastRef=0;
 /** Also what another tab left waiting. */
 const sendAll=()=>{waitingDocs().forEach(k=>dirty.add(k));return flush()};
-const awake=()=>{active=Date.now();q10try=0;saveFails=0;sendAll();q10pump();if(Date.now()-lastRef>5000)refreshSheet()};
+const awake=()=>{active=Date.now();q10try=0;saveFails=0;sendAll();q10pump();if(Date.now()-lastRef>5000)refreshSheet();calAwake()};
 addEventListener('focus',awake);addEventListener('online',awake);
-setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastRef>(Date.now()-active<120000?15000:45000))refreshSheet()},5000);
+setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastRef>(Date.now()-active<120000?15000:45000))refreshSheet();if(document.visibilityState==='visible'&&fresh&&!keyBad)calTick(Date.now()-active<120000)},5000);
 let active=Date.now();document.addEventListener('pointerdown',()=>{active=Date.now()},true);
 /* which day the ticks on a card are for: today unless another of the last 7 days is picked. Back to today at midnight. */
 let PICK={};const pickOf=w=>{if(PICK.t!==todayKey)PICK={t:todayKey};return PICK[w]||todayKey};
@@ -226,8 +227,8 @@ function rDate(){const now=new Date(),g=greeting(now.getHours()),p=listProgress(
   $('c-date').html=`<div class="row" style="gap:6px;margin-bottom:10px"><button class="pill ${planOff?'':'on'}" data-a="pday" data-v="0" aria-pressed="${!planOff}">Today</button><button class="pill ${planOff?'on':''}" data-a="pday" data-v="1" aria-pressed="${!!planOff}">Tomorrow</button></div><div class="spread" style="align-items:flex-end;flex:1"><div><div class="dayhuge"><span>${MON[pd.getMonth()].toUpperCase()}</span>${pd.getDate()}</div><div class="greet" style="margin-top:14px">${g}${who()}</div><div class="mut" style="font-size:13px">${planOff?'Planning tomorrow, ':''}${pd.toLocaleDateString('en-GB',{weekday:'long'})}</div></div><div class="ringwrap">${ringSVG(118,11,p,'gD')}<div class="in"><b>${Math.round(p*100)}%</b><i>list done</i></div></div></div>`}
 function rTop(){const d=P(),n=d.top.filter(x=>x.done).length;
   $('c-top').html=`<div class="lbl">Top 3 <b>${n}/3</b></div><div>${d.top.map((x,i)=>`<div class="item ${x.done?'done':''}"><input type="checkbox" class="chk" data-a="top" data-i="${i}" ${x.done?'checked':''} aria-label="Priority ${i+1} done"><input class="inline" data-a="topt" data-i="${i}" value="${esc(x.t)}" placeholder="Priority ${i+1}"></div>`).join('')}</div>`}
-function rPlan(){const d=P();const segs=[['Morning',0,12],['Afternoon',12,17],['Evening',17,24]];const items=allBlocks(d).map(b=>({id:b.id,time:b.start,title:b.title})).sort((a,b)=>a.time.localeCompare(b.time));
-  $('c-plan').html=`<div class="lbl">${planOff?'Tomorrow':'Today'}'s plan <b>${items.length||''}</b></div>${segs.map(([n,a,b])=>{const its=items.filter(x=>{const hh=parseInt(x.time)||0;return hh>=a&&hh<b});return `<div class="seg"><h4>${n}</h4>${its.length?its.map(x=>`<div class="blk"><time>${esc(x.time)}</time><span class="txt">${esc(x.title)}</span><button class="x" data-a="delplan" data-id="${x.id}" aria-label="Delete">×</button></div>`).join(''):`<div class="empty" style="padding-left:16px">Nothing yet</div>`}</div>`}).join('')}<form class="planadd" data-f="plan"><input type="time" name="time" required value="09:00" aria-label="Time"><input name="title" placeholder="Add a time block" required aria-label="Title"><button class="btn pri" aria-label="Add">+</button></form>`}
+function rPlan(){const d=P(),gc=calDay(pKey()),whole=gc.filter(e=>e.all);const segs=[['Morning',0,12],['Afternoon',12,17],['Evening',17,24]];const items=[...allBlocks(d).map(b=>({id:b.id,time:b.start,title:b.title})),...gc.filter(e=>!e.all).map(e=>({gc:e,time:e.s,title:e.t}))].sort((a,b)=>a.time.localeCompare(b.time));
+  $('c-plan').html=`<div class="lbl">${planOff?'Tomorrow':'Today'}'s plan <b>${items.length||''}</b></div>${whole.length?`<div class="whole"><span class="mut">All day</span>${whole.map(e=>`<button data-a="gev" data-i="${e.i}" style="border-left-color:${e.col}">${esc(e.t)}</button>`).join('')}</div>`:''}${segs.map(([n,a,b])=>{const its=items.filter(x=>{const hh=parseInt(x.time)||0;return hh>=a&&hh<b});return `<div class="seg"><h4>${n}</h4>${its.length?its.map(x=>x.gc?`<div class="blk gc" style="border-color:${x.gc.col}"><time>${esc(x.time)}</time><button class="txt" data-a="gev" data-i="${x.gc.i}">${esc(x.title)}</button></div>`:`<div class="blk"><time>${esc(x.time)}</time><span class="txt">${esc(x.title)}</span><button class="x" data-a="delplan" data-id="${x.id}" aria-label="Delete">×</button></div>`).join(''):`<div class="empty" style="padding-left:16px">Nothing yet</div>`}</div>`}).join('')}<form class="planadd" data-f="plan"><input type="time" name="time" required value="09:00" aria-label="Time"><input name="title" placeholder="Add a time block" required aria-label="Title"><button class="btn pri" aria-label="Add">+</button></form>`}
 function rWater(){const d=T(),t=S.settings.waterTarget,p=clamp(d.water/t,0,1),h=78*p;
   $('c-water').html=`<div class="lbl">Water <b>${d.water}/${t}</b></div><div class="water"><svg class="glass" viewBox="0 0 70 96"><defs><clipPath id="gc"><path d="M8 6 L62 6 L56 90 Q55 94 51 94 L19 94 Q15 94 14 90 Z"/></clipPath><linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c084fc"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><g clip-path="url(#gc)"><rect x="0" y="${94-h}" width="70" height="${h+2}" fill="url(#gw)" style="transition:y .6s cubic-bezier(.2,.8,.2,1),height .6s cubic-bezier(.2,.8,.2,1)"/></g><path d="M8 6 L62 6 L56 90 Q55 94 51 94 L19 94 Q15 94 14 90 Z" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2.5"/></svg><div style="display:flex;flex-direction:column;gap:10px;flex:1"><div class="big">${d.water}<small>glasses</small></div><div class="row"><button class="wbtn" data-a="water" data-v="-1" aria-label="Remove a glass">−</button><button class="wbtn p" data-a="water" data-v="1" aria-label="Add a glass">+</button></div></div></div><div class="dots">${Array.from({length:Math.max(t,d.water)},(_,i)=>`<i class="${i<d.water?'on':''}"></i>`).join('')}</div>`}
 function rSleep(){const d=T(),base=new Date(),days=[];for(let i=6;i>=0;i--){const dd=addDays(base,-i),x=peek(keyOf(dd));days.push({d:dd,v:x&&x.sleep!=null?x.sleep:null,t:i===0})}
@@ -373,15 +374,17 @@ function toNow(){const c=$('cal'),d=c.querySelector('.dcol.now');if(!d)return;co
 function weekBlocks(){const out=[];for(let i=0;i<7;i++){const k=keyOf(addDays(wStart,i)),x=peek(k);allBlocks(x).forEach(b=>out.push(Object.assign({},b,{k,i})))}return out}
 function toMin(t){const[a,b]=(t||'0:0').split(':').map(Number);return a*60+(b||0)} const hm=m=>pad(Math.floor(m/60))+':'+pad(m%60);const endOf=s=>hm(Math.min(toMin(s)+60,1439)); function allBlocks(x){if(!x)return[];const out=(x.blocks||[]).slice();(x.plan||[]).forEach(p=>{const s=p.time||'09:00';out.push({id:p.id,title:p.title,start:s,end:endOf(s),color:COLORS[0]})});return out} function dropBlock(x,id){x.blocks=(x.blocks||[]).filter(z=>z.id!==id);x.plan=(x.plan||[]).filter(z=>z.id!==id)}
 function rWeek(){const end=addDays(wStart,6);$('wTitle').textContent=`${wStart.getDate()} ${MON[wStart.getMonth()]} – ${end.getDate()} ${MON[end.getMonth()]} ${end.getFullYear()}`;
-  const bl=weekBlocks(),hrs=[];for(let h=H0;h<H1;h++)hrs.push(h);
+  $('calLine').html=calLine();const bl=weekBlocks(),hrs=[],gc=[0,1,2,3,4,5,6].map(i=>calDay(keyOf(addDays(wStart,i))));for(let h=H0;h<H1;h++)hrs.push(h);
   let html=`<div class="calin"><div class="ch"></div>`;
   for(let i=0;i<7;i++){const dd=addDays(wStart,i);html+=`<div class="ch ${keyOf(dd)===todayKey?'now':''}">${DOW[i]}<b>${dd.getDate()}</b></div>`}
+  if(gc.some(l=>l.some(e=>e.all)))html+=`<div class="ad adl">all day</div>${gc.map(l=>`<div class="ad">${l.filter(e=>e.all).map(e=>`<button data-a="gev" data-i="${e.i}" style="border-left-color:${e.col}">${esc(e.t)}</button>`).join('')}</div>`).join('')}`;
   html+=`<div class="hours">${hrs.map(h=>`<div>${h===H0?'':pad(h)+':00'}</div>`).join('')}</div>`;
   const now=new Date();
   for(let i=0;i<7;i++){const dd=addDays(wStart,i),k=keyOf(dd);html+=`<div class="dcol ${k===todayKey?'now':''}" data-day="${i}" style="height:${(H1-H0)*HP}px">`;
     if(k===todayKey){const m=now.getHours()*60+now.getMinutes()-H0*60;if(m>=0)html+=`<div class="nowline" style="top:${m/60*HP}px"></div>`}
-    bl.filter(b=>b.i===i).forEach(b=>{const s=clamp(toMin(b.start)-H0*60,0,(H1-H0)*60),e=clamp(toMin(b.end)-H0*60,0,(H1-H0)*60),hgt=Math.max(20,(e-s)/60*HP);
-      html+=`<button class="ev" data-a="editblk" data-k="${b.k}" data-id="${b.id}" style="top:${s/60*HP}px;height:${hgt}px;background:${COLORS.includes(b.color)?b.color:'#a78bfa'}">${esc(b.title)}${GYMRE.test(b.title||'')&&gSess(b.k)?' ✓':''}<small>${esc(b.start)}–${esc(b.end)}</small></button>`});
+    const box=(a,z)=>{const s=clamp(toMin(a)-H0*60,0,(H1-H0)*60),e=clamp(toMin(z)-H0*60,0,(H1-H0)*60),h=Math.max(20,(e-s)/60*HP);return{top:Math.min(s/60*HP,(H1-H0)*HP-h),h}};
+    lanes([...bl.filter(b=>b.i===i).map(b=>({b,...box(b.start,b.end)})),...gc[i].filter(e=>!e.all).map(e=>({e,...box(e.s,e.z)}))]).forEach(x=>{const b=x.b,e=x.e,at=`top:${x.top}px;height:${x.h}px;${laneCss(x)}`,how=(x.n>1?' duo':'')+(x.h<30?' low':''),when=(a,z)=>`<small>${esc(a)}<span>–${esc(z)}</span></small>`;
+      html+=e?`<button class="ev gc${how}" data-a="gev" data-i="${e.i}" style="${at}border-left-color:${e.col}">${esc(e.t)}${when(e.s,e.z)}</button>`:`<button class="ev${how}" data-a="editblk" data-k="${b.k}" data-id="${b.id}" style="${at}background:${COLORS.includes(b.color)?b.color:'#a78bfa'}">${esc(b.title)}${GYMRE.test(b.title||'')&&gSess(b.k)?' ✓':''}${when(b.start,b.end)}</button>`});
     html+=`</div>`}
   $('cal').html=html+'</div>';
   // stats
@@ -393,11 +396,12 @@ function rWeek(){const end=addDays(wStart,6);$('wTitle').textContent=`${wStart.g
 }
 function blockSheet(k,id){let b=null;if(id){const x=peek(k);b=allBlocks(x).find(z=>z.id===id)||null}
   const dIdx=b?((parseKey(k).getDay()+6)%7):((new Date().getDay()+6)%7);let col=b?b.color:COLORS[0];
-  openSheet(`<h3>${b?'Edit block':'New block'}</h3><form id="bf" style="display:flex;flex-direction:column;gap:12px"><label>Title<input name="title" required value="${esc(b?b.title:'')}" placeholder="Deep work, gym, meeting…"></label><label>Day<select name="day">${DOW.map((d,i)=>{const dd=addDays(wStart,i);return `<option value="${i}" ${i===dIdx?'selected':''}>${d} ${dd.getDate()} ${MON[dd.getMonth()]}</option>`}).join('')}</select></label><div class="two"><label>Start<input type="time" name="start" required value="${esc(b?b.start:'09:00')}"></label><label>End<input type="time" name="end" required value="${esc(b?b.end:'10:00')}"></label></div><label>Colour<div class="sw">${COLORS.map(c=>`<button type="button" data-c="${c}" class="${c===col?'on':''}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div></label><div class="acts">${b?'<button type="button" class="btn danger" id="bdel">Delete</button>':''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">${b?'Save':'Add'}</button></div></form>`);
+  openSheet(`<h3>${b?'Edit block':'New block'}</h3><form id="bf" style="display:flex;flex-direction:column;gap:12px"><label>Title<input name="title" required value="${esc(b?b.title:'')}" placeholder="Deep work, gym, meeting…"></label><label>Day<select name="day">${DOW.map((d,i)=>{const dd=addDays(wStart,i);return `<option value="${i}" ${i===dIdx?'selected':''}>${d} ${dd.getDate()} ${MON[dd.getMonth()]}</option>`}).join('')}</select></label><div class="two"><label>Start<input type="time" name="start" required value="${esc(b?b.start:'09:00')}"></label><label>End<input type="time" name="end" required value="${esc(b?b.end:'10:00')}"></label></div><label>Colour<div class="sw">${COLORS.map(c=>`<button type="button" data-c="${c}" class="${c===col?'on':''}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div></label>${calBell(b)}<div class="acts">${b?'<button type="button" class="btn danger" id="bdel">Delete</button>':''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">${b?'Save':'Add'}</button></div></form>`);
   const f=$('bf');f.querySelectorAll('.sw button').forEach(x=>x.onclick=()=>{col=x.dataset.c;f.querySelectorAll('.sw button').forEach(y=>y.classList.toggle('on',y===x))});
   if(b)$('bdel').onclick=()=>{const x=day(k);dropBlock(x,id);touchDay(k);closeSheet();rWeek();rPlan()};
   f.onsubmit=e=>{e.preventDefault();const fd=new FormData(f),st=fd.get('start'),en=fd.get('end');if(toMin(en)<=toMin(st)){toast('End time must be after start');return}
-    const nk=keyOf(addDays(wStart,+fd.get('day'))),nb={id:id||uid(),title:String(fd.get('title')).trim(),start:st,end:en,color:col};
+    const nk=keyOf(addDays(wStart,+fd.get('day'))),nb={id:id||uid(),title:String(fd.get('title')).trim(),start:st,end:en,color:col},rem=fd.get('rem');
+    if(rem==null||rem===''){if(b&&b.rem!=null)nb.rem=b.rem}else if(b||+rem!==10)nb.rem=+rem;
     if(b){const x=day(k);dropBlock(x,id);touchDay(k)}day(nk).blocks.push(nb);touchDay(nk);closeSheet();rWeek();rPlan()}}
 
 /* ---------- 2027 ---------- */
@@ -524,6 +528,11 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-t
   else if(a==='tgo'){if(TM.run){logFocus();TM.left=tLeft();TM.run=false}else{if(tLeft()<=0){TM.left=TM.dur;TM.logged=0}TM.end=Date.now()+TM.left*1000;TM.run=true}saveTM();rFocus()}
   else if(a==='treset'){if(TM.run)logFocus();TM.run=false;TM.left=TM.dur;TM.logged=0;saveTM();rFocus();rDate()}
   else if(a==='editblk')blockSheet(t.dataset.k,t.dataset.id)
+  else if(a==='gev')calEvent(t.dataset.i)
+  else if(a==='calgo')calConnect()
+  else if(a==='calmenu')calMenu()
+  else if(a==='calstop')calStop()
+  else if(a==='calnow'){closeSheet();calCheck().then(()=>toast(calOn()?'Google Calendar checked':'Google Calendar did not answer'))}
   else if(a==='delgoal'){S.settings.goals=S.settings.goals.filter(x=>x.id!==t.dataset.id);touchSet();rGoals()}
 });
 document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.f;if(!k)return;e.preventDefault();const fd=new FormData(f),d=T();if(k==='todo'||k==='goal'||k==='plan')f.reset();
@@ -535,8 +544,8 @@ document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.f;if(!k)retu
   else if(k==='ltime')learnTimeSave(f)
   else if(k==='goal'){const n=String(fd.get('n')).trim();if(!n)return;S.settings.goals.push({id:uid(),name:n,pct:0});touchSet();rGoals()}
 });
-$('wPrev').onclick=()=>{wStart=addDays(wStart,-7);rWeek()};
-$('wNext').onclick=()=>{wStart=addDays(wStart,7);rWeek()};
+$('wPrev').onclick=()=>{wStart=addDays(wStart,-7);rWeek();calWeek()};
+$('wNext').onclick=()=>{wStart=addDays(wStart,7);rWeek();calWeek()};
 $('wToday').onclick=()=>{wStart=monday(new Date());rWeek();toNow()};
 $('wAdd').onclick=()=>blockSheet(null,null);
 $('cal').addEventListener('dblclick',e=>{const c=e.target.closest('.dcol');if(!c||e.target.closest('.ev'))return;blockSheet(null,null)});
@@ -579,7 +588,7 @@ addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 /* day rollover */
 function newToday(){const k=keyOf(new Date());if(k===todayKey)return false;todayKey=k;planOff=0;wStart=monday(new Date());gApply();return true}
 setInterval(()=>{if(newToday()){renderAll();if(go.at==='week')toNow();refreshSheet()}else{rDate()}},60000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const turned=newToday();renderAll();if(turned&&go.at==='week')toNow();refreshSheet();q10try=0;q10pump()}else{saveLocal();flush()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const turned=newToday();renderAll();if(turned&&go.at==='week')toNow();refreshSheet();q10try=0;q10pump();calAwake()}else{saveLocal();flush()}});
 addEventListener('pagehide',saveLocal);
 // Entries are marked as sent: an undo after coming back must then reach the Sheet too. Of several ticks of one habit only the last counts.
 onLeave(()=>keyBad?null:conf,()=>{const same=o=>o.kind==='tick'?o.args.date+o.args.habit:o,out=Q10.filter((o,i)=>!(o.cancel&&!o.sent)&&!(o.kind==='tick'&&Q10.slice(i+1).some(x=>same(x)===same(o))));
@@ -592,5 +601,7 @@ let lateT=0;
 addEventListener('storage',e=>{if(/^lt\.(bad|q|e)\./.test(e.key||''))setSync();if(e.key===LS){const o=read(LS);if(!o||!o.days)return;unpack(o);for(const k of ['settings',...Object.keys(o.days).map(x=>'d-'+x)])join(S,k,o,flushing||dirty.has(k));if(o.tm&&!(S.tm&&S.tm.end===o.tm.end&&S.tm.logged>o.tm.logged))S.tm=o.tm;setSync();safeRender();clearTimeout(lateT);if(waitingDocs().length)lateT=setTimeout(sendAll,4000)}   // the tab that made a change sends it. Still waiting 4 seconds later: that tab was closed, so this one does
   if(e.key===LT){const s=read(LT);if(s&&s.dur){TM=s;rFocus()}}});   // started, paused or reset in another tab
 for(const k of ['settings',...Object.keys(S.days).map(x=>'d-'+x)])if(todo(k))dirty.add(k);
-if(conf){setSync();flush();q10pump();refreshSheet()}
+calInit({ask:b=>api(conf,b,45000),apply:applyRemote,toast,esc,open:openSheet,sure:confirmSheet,week:()=>[wStart,addDays(wStart,6)].map(keyOf),usual:()=>[addDays(monday(new Date()),-7),addDays(monday(new Date()),34)].map(keyOf),
+  draw(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.closest('#c-plan')){pendingRender=true;return}rWeek();rPlan()}});
+if(conf){setSync();flush();q10pump();refreshSheet().then(()=>{if(!keyBad&&fresh)calCheck()})}
 native();autoUpdate();
