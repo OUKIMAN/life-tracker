@@ -83,12 +83,16 @@ export function take() {
   for (const o of ops) if (!o.tried) { o.tried = 1; write(slot(o), o); }
   return ops;
 }
+/** Why the Money Tracker could not take an expense, when that is so. */
+export const later = (results = []) => results.find(x => x.st === 'later')?.why;
+/** The newest copy. Money is only sent when it was asked for or changed, so the last one known stays. */
+export const keepMoney = (fresh, old) => { const n = fresh.money, o = old?.money; return { ...fresh, money: !n ? o : n.why ? { ...o, why: n.why } : n }; };
 /** Removes the changes the Sheet confirmed. Returns the reasons for any it can never save. */
 export function settle(ops, results = []) {
   const bad = [];
   for (const x of results) {
     const op = ops.find(o => o.id === x.id);
-    if (!op) continue;
+    if (!op || x.st === 'later') continue;           // the Money Tracker was out of reach: it waits for the next try
     if (x.st === 'bad') { if (!hold(op.id, op, x.why)) continue; bad.push(x.why); }
     const l = read('lt.last');
     if (x.st === 'dup' && l && l.ts === op.ts) write('lt.last', { ...l, ts: x.ts });

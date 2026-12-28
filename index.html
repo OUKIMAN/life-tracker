@@ -32,9 +32,10 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="native.css">
 </head>
-<body>
+<body data-view="home">
 <nav class="tabbar" id="tabbar" aria-label="Main">
-  <a href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/></svg><span>Today</span></a>
+  <a href="./" data-view="home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></svg><span>Money</span></a>
+  <a href="./#gym" data-view="gym"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z" /><path d="m2.5 21.5 1.4-1.4" /><path d="m20.1 3.9 1.4-1.4" /><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z" /><path d="m9.6 14.4 4.8-4.8" /></svg><span>Gym</span></a>
   <a href="planner.html#life"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Life</span></a>
   <a href="planner.html#grow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9M12 14c-5 0-7-3-7-7 5 0 7 3 7 7zM12 12c0-4 2-7 7-7 0 5-3 7-7 7z"/></svg><span>Grow</span></a>
   <a href="planner.html#today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span>Plan</span></a>
@@ -54,11 +55,27 @@
   </form>
 
   <div id="app" hidden>
-    <header class="head"><p id="hello"></p><p class="pct"><b id="pct"></b> of today done</p></header>
+    <header class="head v-home"><p id="hello"></p><p class="pct"><b id="pct"></b> of today done</p><button id="toEve" hidden>Close the day ↓</button></header>
 
-    <section class="card eve" id="eve" aria-label="Evening" hidden></section>
+    <div class="col v-home">
+      <section class="card cash" id="money" aria-label="Money this month"></section>
+      <form class="card" id="add" autocomplete="off" hidden>
+        <div class="lbl"><span data-ic="plus">Add an expense</span><span>Today</span></div>
+        <label class="amt"><input id="amt" type="text" inputmode="decimal" placeholder="0" maxlength="12" aria-label="Amount in MAD" enterkeyhint="done"><span>MAD</span></label>
+        <div class="cats" id="cats" role="group" aria-label="Category"></div>
+        <input class="e-text" id="what" type="text" maxlength="120" placeholder="Note (optional)" aria-label="Note" enterkeyhint="done">
+        <div class="save"><div class="nw" id="nw" role="group" aria-label="Need or want, optional"></div><button class="go" id="addBtn"></button></div>
+      </form>
+      <section class="card" id="last" aria-label="Last entries" hidden></section>
+    </div>
+    <div class="col v-home">
+      <section class="card" id="habits" aria-label="Habits" hidden></section>
+      <section class="card" id="bars" aria-label="By category" hidden></section>
+    </div>
 
-    <section class="card plan" id="today">
+    <section class="card eve v-home" id="eve" aria-label="Evening" hidden></section>
+
+    <section class="card plan v-gym" id="today">
       <div class="lbl"><span>Workout</span><span class="seg" id="seg"></span></div>
       <h1 id="sugT"></h1><p id="sugW"></p>
       <div class="pick" id="pick"></div>
@@ -67,34 +84,34 @@
       <div class="under"><button class="link" id="moreBtn"></button><span class="note" id="undoRow"><button id="undoBtn" data-ic="undo-2">Undo</button></span></div>
     </section>
 
-    <section class="card closed" id="closed" hidden>
+    <section class="card closed v-gym" id="closed" hidden>
       <div class="medal" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M32 3l7.5 5.5 9.3-.4 2.5 9 7.7 5.2L56 31l3 8.7-7.7 5.2-2.5 9-9.3-.4L32 59l-7.500-5.500-9.3.4-2.5-9L5 39.700 8 31l-3-8.7 7.7-5.2 2.5-9 9.3.4z"/></svg><b id="closedN"></b></div>
       <div><b id="closedT"></b><p id="closedS"></p></div>
       <button class="x" id="closedX">Nice</button>
     </section>
 
-    <section class="card" id="recap" hidden>
+    <section class="card v-gym" id="recap" hidden>
       <div class="lbl"><span data-ic="calendar-days">Your week</span><span id="recapD"></span></div>
       <div class="three" id="recapB"></div>
       <p id="recapS"></p>
     </section>
 
-    <section class="card" id="gym">
+    <section class="card v-gym" id="gym">
       <div class="lbl"><span data-ic="dumbbell">Gym this week</span><span class="chip" id="chip"></span></div>
       <div class="hero"><div class="ring"><svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><circle class="bg" cx="48" cy="48" r="40"/><circle id="arc" cx="48" cy="48" r="40"/></svg><div id="cnt"></div></div>
       <div class="streak"><span data-ic="flame"></span><b id="stNow"></b><span id="moti"></span></div></div>
       <div class="strip" id="strip"></div>
     </section>
 
-    <label class="card well"><span data-ic="salad"><b>Ate clean today</b></span><input type="checkbox" class="chk" id="well" switch></label>
+    <label class="card well v-home"><span data-ic="salad"><b>Ate clean today</b></span><input type="checkbox" class="chk" id="well" switch></label>
 
-    <section class="card" id="top3">
+    <section class="card v-home" id="top3">
       <div class="lbl"><span data-ic="list-todo">Top priorities</span><span id="topN"></span></div>
       <div id="topRows"></div>
     </section>
 
-    <button class="card fold" id="fold" aria-expanded="false" aria-controls="year"><span data-ic="calendar-days">Gym year and records</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-    <section class="card" id="year" hidden>
+    <button class="card fold v-gym" id="fold" aria-expanded="false" aria-controls="year"><span data-ic="calendar-days">Gym year and records</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <section class="card v-gym" id="year" hidden>
       <div class="lbl"><span data-ic="calendar-days">Gym year</span><span id="yearN"></span></div>
       <div class="scroll" id="scroll"><div class="months" id="months" aria-hidden="true"></div><div class="map" id="map" role="group" aria-label="One square per day"></div></div>
       <div class="legend" id="legend"></div>

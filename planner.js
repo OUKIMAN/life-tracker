@@ -1,5 +1,5 @@
 // Full planner. Ported from the Apps Script planner; look and cards unchanged, saving rebuilt.
-import { api, read, write, slot, partOf, dayIntoSnap, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave, Failed, asFault, hold, release, refused, isHeld, plainChange, waitingSince } from './net.js';
+import { api, read, write, slot, partOf, dayIntoSnap, take, settle, bare, autoUpdate, queue, asOps, intoSnap, entryBody, onLeave, Failed, asFault, hold, release, refused, isHeld, plainChange, waitingSince, keepMoney } from './net.js';
 import { diff, AREAS, defaultSettings, newDay, pack, unpack, changed, stamp, tap, ready, land, unsend, drop, join } from './merge.js';
 import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNow } from './ui.js';
 import { applyOps, byDay, streaks, greeting, nearDay } from './logic.js';
@@ -105,7 +105,7 @@ function setSheet(sh,cached){if(!sh)return;moved(sh);$('testTag').hidden=!sh.tes
 // Everything is read when the planner opens and every half hour; in between only what was saved since the newest copy here, with ten minutes to spare.
 let fullAt=0;const newest=()=>Object.values(S.base).reduce((m,o)=>Math.max(m,+o._t||0),0);
 async function refreshSheet(){if(loading||keyBad)return;loading=true;lastRef=Date.now();
-  try{const w=take();if(w.length){const r=await api2({action:'sync',ops:bare(w)});settle(w,r.results).forEach(m=>toast('One change could not be saved: '+m));const{results,...snap}=r;write('lt.snap',snap)}
+  try{const w=take();if(w.length){const r=await api2({action:'sync',ops:bare(w)});settle(w,r.results).forEach(m=>toast('One change could not be saved: '+m));const{results,...snap}=r;write('lt.snap',keepMoney(snap,read('lt.snap')))}
     let all=Date.now()-fullAt>1800000;const e0=epoch,ask=()=>api2(all?{action:'plan.load'}:{action:'plan.load',since:newest()-600000},all?45000:20000);let r=await ask();
     if(!all&&SH&&!!SH.test!==!!r.sheet.test){all=true;r=await ask()}   // another Sheet: what is new here means nothing there
     fresh=true;if(all)fullAt=Date.now();moved(r.sheet);applyRemote(r.store);if(e0===epoch&&!q10run)setSheet(r.sheet);setSync(true,'load');flush()}   // numbers read before an entry landed are old: that entry's own answer brings newer ones
@@ -247,7 +247,7 @@ function quitHTML(q){const pk=pickOf('quit'),x=habOn(q,pk),say=qt('tick').replac
   return `<div class="quit"><div class="spread"><span class="lbl" style="margin:0">🛡️ ${esc(q.name)}</span><span><b style="font-size:20px">${s}</b> <span class="mut">${esc(s===1?qt('one'):qt('many'))} · best ${q.best}</span></span></div>${dayPills(pk,'hday','quit')}<label class="spread" style="gap:10px;cursor:pointer"><span>${esc(say)}</span><input type="checkbox" class="chk" data-a="hab" data-slot="${q.slot}" data-d="${x.at}" ${x.done?'checked':''} ${!x.today||(x.done&&!x.mine)?'disabled':''} aria-label="${esc(say)}"></label><div class="mut" style="font-size:13px">${msg}</div><div style="font-size:12px">${ms}</div></div>`}
 function rMoney(){const el=$('c-money');if(!el)return;const m=SH&&SH.money;
   el.hidden=!m;if(!m){el.html='<div class="lbl">Money</div><div class="skel"><i style="width:62%"></i><i></i><i style="width:80%"></i></div>';return}
-  const n=x=>Math.round(+x||0).toLocaleString('fr-FR'),acts=`<div class="acts">${m.form?`<a class="btn sm pri" href="${esc(m.form)}" target="_blank" rel="noopener">+ Log expense</a>`:''}<a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">Open Money Tracker</a></div>`;
+  const n=x=>Math.round(+x||0).toLocaleString('fr-FR'),acts=`<div class="acts"><a class="btn sm pri" href="./">+ Log expense</a><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">Open Money Tracker</a></div>`;
   if(m.error||!m.w){el.html=`<div class="lbl">Money</div><div class="empty">I couldn't read your Money Tracker just now (${esc(m.error||'no data')}).</div>${acts}`;return}
   const w=m.w,mk=String(w['Month key']||''),mon=mk.length===6?new Date(+mk.slice(0,4),+mk.slice(4)-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'}):'This month';
   const ev=+w['Everyday']||0,bud=+w['Budget']||0,left=+w['Budget left (everyday)']||0,should=+w['Should be at']||0,p=bud?clamp(ev/bud,0,1):0;
@@ -439,7 +439,7 @@ const gymTotal=()=>sessions().length;
 function rGrow(){const el=$('c-grow');if(go.at!=='grow')return;if(!SH){el.html='<div class="lbl">Your world</div><div class="skel"><i style="width:62%"></i><i></i></div>';return}
   const hs=SH.habits.filter(h=>h.log!=null),due=hs.filter(h=>h.today),fed=due.filter(h=>h.done).length,gt=gymToday(),pieces=hs.reduce((s,h)=>s+h.total,0)+gymTotal();
   const cards=hs.map(h=>growCard({id:h.slot,name:h.name,look:lookFor(h),total:h.total,done:h.done,risk:h.risk&&!h.done,action:h.today?`<input type="checkbox" class="chk" data-a="hab" data-g="1" data-slot="${h.slot}" data-d="${h.date}" ${h.done?'checked':''} ${h.done&&!h.mine?'disabled':''} aria-label="${esc(h.name)} done${h.prev?' last night':' today'}">`:'<span class="mut">not today</span>'}));
-  cards.push(growCard({id:'gym',name:'Gym',look:'mountain',total:gymTotal(),sizes:GYM_SIZES,word:'sessions',done:gt,action:gt?'<span class="gok">✓</span>':'<a class="btn sm" href="./">Log</a>'}));
+  cards.push(growCard({id:'gym',name:'Gym',look:'mountain',total:gymTotal(),sizes:GYM_SIZES,word:'sessions',done:gt,action:gt?'<span class="gok">✓</span>':'<a class="btn sm" href="./#gym">Log</a>'}));
   el.html=`<div class="lbl">Your world <b>${pieces} pieces so far</b></div><div class="mut gsay">${due.length&&fed===due.length?'Everything is fed today. Look at it grow.':'Every tick adds one piece. A missed day never takes one away.'}</div><div class="ggrid">${cards.join('')}</div>`;rYear();rTips()}
 function growSheet(id){const gym=id==='gym',h=gym?null:SH&&SH.habits.find(x=>x.slot===+id);if(!gym&&!h)return;
   const look=gym?'mountain':lookFor(h),sizes=gym?GYM_SIZES:SIZES,total=gym?gymTotal():h.total,g=growth(total,sizes),by=gym?byDay(sessions()):null,on=k=>gym?((by[k]||[]).length>0||null):habitDay(h,k);

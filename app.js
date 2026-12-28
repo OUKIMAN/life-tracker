@@ -1,8 +1,9 @@
 import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
 import { ICONS } from './icons.js';
-import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget } from './net.js';
+import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget, later, keepMoney } from './net.js';
 import { morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
-import { eveningOf, night, card, spark, finish } from './evening.js';
+import { eveningOf, night, card, chip, spark, finish } from './evening.js';
+import { amount, mad, cells, entries, month, handy, numbers, bars, latest, fill } from './money.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -25,9 +26,9 @@ function add(op) {
   op.id = String(at).padStart(14, '0') + '-' + String(++seq).padStart(5, '0') + '-' + Math.random().toString(36).slice(2, 8);
   if (op.type !== 'log' && op.type !== 'unlog') {
     op.at = at;   // still typing: only the newest value of a field needs sending
-    if (op.type !== 'cup') for (const o of queue()) if (!o.tried && ['type', 'k', 'i', 'f', 'h', 'x', 't'].every(n => o[n] === op[n])) localStorage.removeItem(slot(o));   // each glass counts, of the rest only the last word
+    if (!/^(cup|spend|unspend)$/.test(op.type)) for (const o of queue()) if (!o.tried && ['type', 'k', 'i', 'f', 'h', 'x', 't'].every(n => o[n] === op[n])) localStorage.removeItem(slot(o));   // each glass and each expense counts, of the rest only the last word
   }
-  try { write(slot(op), op); } catch { toast('This device is out of storage. That was not saved.'); }
+  try { write(slot(op), op); return true; } catch { toast('This device is out of storage. That was not saved.'); return false; }
 }
 
 /* ---------- actions ---------- */
@@ -57,16 +58,70 @@ function unlog(s) {
   buzz(); render(); toast(`Removed: ${s.t}, ${when(s.k)}`); sync();
 }
 
+/* ---------- money ---------- */
+let cat = '', need = '', allCats = false, gone = null, lastM = 0;   // what is chosen for the next expense. gone: the entry just taken back
+const DRAFT = 'lt.draft', keepDraft = () => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ a: $('amt').value, w: $('what').value, cat, need })); } catch {} };
+const twice = () => { if (Date.now() - lastM < 600) return true; lastM = Date.now(); return false; };   // the second half of a double tap
+function addLabel() { const a = amount($('amt').value); $('addBtn').textContent = a ? `Add ${mad(a, true)} MAD` : 'Add'; $('addBtn').classList.toggle('dim', !a || !cat); }
+function purse(T) {
+  const m = snap.money, ok = !!m?.cats; for (const id of ['add', 'last', 'bars']) $(id).hidden = !ok;
+  if (!ok) { morph($('money'), `<div class="lbl"><span>Money</span></div><p>${esc(m?.why || (fault ? 'Your Money Tracker shows up here once there is a connection.' : 'Reading your Money Tracker'))}</p>`); return; }
+  const list = entries(m, queue()), s = month(m, list, T);
+  morph($('money'), numbers(s, m, T)); morph($('bars'), bars(s)); fill($('money')); fill($('bars')); morph($('last'), latest(list, m, gone, T));
+  morph($('cats'), handy(m, allCats, cat).map(c => `<button type="button" data-cat="${esc(c)}" class="${c === cat ? 'on' : ''}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('') + (m.cats.length > 8 ? `<button type="button" class="more" data-more aria-expanded="${allCats}">${allCats ? 'Fewer' : 'More'}</button>` : ''));
+  morph($('nw'), ['Need', 'Want'].map(n => `<button type="button" data-nw="${n}" class="${n === need ? 'on' : ''}" aria-pressed="${n === need}">${n}</button>`).join(''));
+  addLabel();
+}
+function spend() {
+  if (Date.now() - lastM < 600) return;
+  const a = amount($('amt').value), c = cat;
+  if (!a) { toast($('amt').value.trim() ? 'That amount is not clear. Type it like 12,50.' : 'Type an amount first.'); $('amt').focus(); return; }
+  if (!c) { toast('Pick a category first.'); return; }
+  lastM = Date.now(); if (!add({ type: 'spend', k: today(), a, c, w: $('what').value.replace(/\s+/g, ' ').trim(), n: need, m: '' })) return;
+  $('amt').value = $('what').value = cat = need = ''; allCats = false; gone = null; keepDraft(); document.activeElement?.blur?.();
+  buzz(); render(); pop($('last').querySelector('.ent')); toast(`Added: ${mad(a, true)} MAD, ${c}`); sync();
+}
+function takeBack() {
+  const x = entries(snap.money, queue()).at(-1); if (!x || twice()) return;
+  const waiting = x.id && queue().find(o => o.id === x.id);
+  if (waiting && !waiting.tried) localStorage.removeItem(slot(waiting));
+  else if (!add({ type: 'unspend', k: today(), e: cells(x), ...(x.id ? { of: x.id } : { r: x.r }) })) return;
+  gone = x; buzz(); render(); sync();
+}
+function putBack() {
+  const x = gone; if (!x || twice()) return;
+  if (!add({ type: 'spend', k: x.k, a: x.a, c: x.c, w: x.w, n: /^(Need|Want)$/.test(x.n) ? x.n : '', m: x.m })) return;
+  gone = null; buzz(); render(); sync();
+}
+
+/* ---------- habits, for today ---------- */
+const glasses = () => full = full || read('lt.plan')?.settings?.waterTarget || 8;
+function habits(v, T) {
+  const hs = v.habits ? night(v, T, glasses()).habits.filter(h => h.is !== 'quit') : [], el = $('habits'); el.hidden = !hs.length;
+  if (hs.length) morph(el, `<div class="lbl"><span>Habits</span><span>${hs.filter(h => h.done).length} of ${hs.length}</span></div><div class="e-chips" role="group" aria-label="Habits">${hs.map(h => chip(h.n, h.done, `data-hb="${esc(h.h)}"`, 'a', h.prev ? 'last night' : '', h.form)).join('')}</div>`);
+}
+function tickHabit(h) {
+  const m = night(view(), today(), glasses()), x = m.habits.find(x => x.h === h); if (!x || x.form) return;
+  if (x.is === 'water' && !x.prev && m.d.wTick) add({ type: 'set', k: m.E, f: 'wTick', v: false });   // from here on the hand decides, as on the evening card
+  mark(x, !x.done); buzz(); render(); sync();
+}
+
+/* ---------- Money and Gym: two screens in this page ---------- */
+const place = () => location.hash === '#gym' ? 'gym' : 'home';
+function show(to) { document.body.dataset.view = to; for (const a of document.querySelectorAll('#tabbar [data-view]')) a.dataset.view === to ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); }
+function go(to) { if (place() !== to) history.replaceState(null, '', to === 'gym' ? './#gym' : './'); show(to); scrollTo(0, 0); if (to === 'gym' && !$('year').hidden) toEnd(); }
+addEventListener('hashchange', () => show(place()));
+document.addEventListener('click', e => { const a = e.target.closest('#tabbar [data-view]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(a.dataset.view); });
+
 /* ---------- the evening card ---------- */
 let eve = { e: '', ids: new Set(), open: false }, full = 0, firstWas = '', from = null;   // e: the day it is for. ids: rows that were asked, so an answer never makes the next row jump under the finger. lit: the stars that were on. from: what was tapped
 const tonight = () => night(view(), eve.e, full), uid = () => Math.random().toString(36).slice(2, 11), inText = () => /^(text|password)$/.test(document.activeElement?.type);
 function evening(v) {
   const E = v.habits ? eveningOf() : '', el = $('eve'); evening.seen = eveningOf();
   if (E && el.hidden && inText()) return;             // it appears above what is being typed: not now
-  el.hidden = !E; if (!E) return;
+  el.hidden = !E; if (!E) { $('toEve').hidden = true; return; }
   if (eve.e !== E) eve = { e: E, ids: new Set(), open: false };
-  full = full || read('lt.plan')?.settings?.waterTarget || 8;
-  const m = night(v, E, full); if (answered || fault) m.need.forEach(id => eve.ids.add(id));   // before the first answer the saved copy may be hours old
+  const m = night(v, E, glasses()); $('toEve').hidden = !!m.closed; if (answered || fault) m.need.forEach(id => eve.ids.add(id));   // before the first answer the saved copy may be hours old
   el.classList.toggle('shut', !!m.closed && !eve.open); morph(el, card(m, eve));
   if (from && eve.lit) m.stars.forEach((s, i) => { if (s.lit && !eve.lit.includes(s.id)) spark(from, el.querySelectorAll('.e-sky .st')[i]); });
   eve.lit = m.stars.filter(s => s.lit).map(s => s.id); from = null;
@@ -128,23 +183,25 @@ async function sync() {
   else if (fails) timer = setTimeout(sync, Math.min(60000, 2000 * 2 ** Math.min(fails, 5)));   // never gives up
   else if (document.visibilityState === 'visible') timer = setTimeout(sync, Date.now() - awake < 180000 ? 10000 : 30000);
 }
-let took = '';
+let took = '', purseShut = '';
 const turn = async () => {
   await exchange(); if (state === 'bad') return;
   try { await leftovers(conf); planFault = null; } catch (e) { planFault = asFault(e); throw e; }
+  if (purseShut) throw new Failed('sheet', purseShut);   // everything else is saved; the expense is tried again
   if (state === 'ok') { snap = read('lt.snap') || snap; render(); status(); }   // what was just sent is in the saved copy already
 };
 async function exchange() {
   if (!fault) status('busy');                        // after a failure its reason stays up until the Sheet answers, instead of a flash of "Saved"
   const ops = take(), t0 = Date.now(), ctrl = new AbortController();
   flight = { check: !ops.length, at: t0, ctrl };
-  const r = await api(conf, ops.length ? { action: 'sync', ops: bare(ops) } : { action: 'load' }, ops.length ? 25000 : 12000, ctrl);
+  const r = await api(conf, ops.length ? { action: 'sync', ops: bare(ops) } : { action: 'load', money: 1 }, ops.length ? 25000 : 12000, ctrl);
   took = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.error === 'key') { status('bad'); return; }
   if (!r.ok) throw new Failed('sheet', r.why);
   answered = Date.now(); fault = null;
   const { results = [], ...fresh } = r;
-  if (!snap || fresh.now >= snap.now) { snap = fresh; write('lt.snap', snap); }
+  if (!snap || fresh.now >= snap.now) { snap = keepMoney(fresh, snap); write('lt.snap', snap); }
+  purseShut = later(results) || '';
   for (const why of settle(ops, results)) toast('One change could not be saved: ' + why);
   if (queue().some(o => !ops.some(x => x.id === o.id))) again = true;   // made meanwhile. One this request could not place waits for the next regular check, or the app would ask without pause
   render(); status(again ? 'busy' : 'ok');
@@ -163,7 +220,7 @@ function render() {
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('hello').textContent = greeting(new Date().getHours()) + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
-  evening(v);
+  evening(v); purse(T); habits(v, T);
 
   // today's session: the choice is always yours
   const y = addDays(T, -1), k = sel || T, had = days[k] || [], atHome = v.home.includes(k), isT = k === T, prev = v.sessions.reduce((a, x) => x[0] < k && (!a || x[0] > a[0]) ? x : a, null);
@@ -238,6 +295,13 @@ const toEnd = () => { $('scroll').scrollLeft = 1e5; };
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (d.e) return eveTap(b);
+  if (d.cat != null) { cat = cat === d.cat ? '' : d.cat; keepDraft(); buzz(); purse(today()); if (cat && amount($('amt').value)) document.activeElement?.blur?.(); return; }   // the keyboard would cover Add
+  if (d.nw) { need = need === d.nw ? '' : d.nw; keepDraft(); buzz(); purse(today()); return; }
+  if (d.more != null) { allCats = !allCats; purse(today()); return; }
+  if (d.un != null) return takeBack();
+  if (d.back != null) return putBack();
+  if (d.hb != null) return tickHabit(d.hb);
+  if (b.id === 'toEve') { $('eve').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if (b.id === 'undoBtn') { const l = read('lt.last'); if (l?.home) home(l.k, false); else if (l) unlog(l); }
   else if (b.id === 'moreBtn') { more = !more; render(); }
   else if (b.id === 'closedX') { localStorage.setItem('lt.closed', addDays(monday(today()), -7)); render(); }
@@ -265,7 +329,7 @@ document.addEventListener('change', e => {
 let typing = 0, typedDay = '';
 document.addEventListener('focusin', e => { if (e.target.dataset?.f === 't') typedDay = today(); if (e.target.dataset?.e === 'first') firstWas = tonight().first; });
 document.addEventListener('input', e => {
-  const t = e.target, { f, e: row } = t.dataset;   // kept on the device at every key press
+  const t = e.target, { f, e: row } = t.dataset; if (t.id === 'amt' || t.id === 'what') { addLabel(); keepDraft(); return; }   // kept on the device at every key press
   if (f === 't') add({ type: 'top', k: typedDay || today(), i: +t.dataset.i, f: 't', v: t.value });
   else if (row === 'first') { from = t; eve.ids.add(row); add({ type: 'top', k: addDays(eve.e, 1), i: 0, f: 't', v: t.value }); }
   else if (row === 'line') { from = t; eve.ids.add(row); part('line', t.value); }
@@ -275,6 +339,7 @@ document.addEventListener('input', e => {
 const field = e => e.target.dataset?.f === 't' || /^(first|line)$/.test(e.target.dataset?.e);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && field(e)) e.target.blur(); });
 document.addEventListener('focusout', e => { if (!field(e)) return; if (e.target.dataset.e === 'first') planned(); setTimeout(render); });
+$('add').addEventListener('submit', e => { e.preventDefault(); spend(); });
 $('connect').addEventListener('submit', async e => {
   e.preventDefault();
   const m = /^([\w-]{20,})\.([\w-]{32,})$/.exec($('code').value.trim()), err = $('connectErr'), btn = $('connectBtn');
@@ -282,7 +347,7 @@ $('connect').addEventListener('submit', async e => {
   btn.disabled = true; btn.textContent = 'Connecting'; err.textContent = '';
   const c = { id: m[1], key: m[2] };
   try {
-    const r = await api(c, { action: 'load' });
+    const r = await api(c, { action: 'load', money: 1 });
     if (!r.ok) err.textContent = r.error === 'key' ? 'That code was not accepted.' : 'The Sheet did not answer. Try again.';
     else { conf = c; write('lt.conf', c); snap = r; write('lt.snap', r); $('code').value = ''; status('ok'); navigator.storage?.persist?.(); $('code').blur(); render(); scrollTo(0, 0); setTimeout(() => scrollTo(0, 0), 400); sync(); }   // the keyboard had scrolled the page
   } catch { err.textContent = 'Could not reach your Sheet. Check the connection and try again.'; }
@@ -297,15 +362,16 @@ addEventListener('storage', e => {   // another tab changed something
 });
 let dayShown = today(), left = 0;
 /** A new day, or back after a while: forget the picked day, so a tap never lands on the wrong date. */
-function settleDay() { if (dayShown !== today() || (left && Date.now() - left > 900000)) { dayShown = today(); sel = picked = confirmDel = ''; more = false; } left = 0; }
+function settleDay() { if (dayShown !== today() || (left && Date.now() - left > 900000)) { dayShown = today(); sel = picked = confirmDel = ''; more = false; if (place() !== 'home') go('home'); } left = 0; }
 const wake = () => { const again = Date.now() - awake < 700 && answered; if (answered && Date.now() - answered > 60000) answered = 0; fails = 0; awake = Date.now(); settleDay(); render(); if (!again) sync(); };   // coming back fires several events at once: one check is enough
 addEventListener('online', () => { awake = 0; wake(); }); addEventListener('focus', wake); addEventListener('offline', () => { fault = new Failed('net'); status('off'); });
 addEventListener('pageshow', e => { if (e.persisted) { snap = read('lt.snap') || snap; conf = read('lt.conf'); awake = 0; wake(); } });   // Safari brings back a frozen page: what it remembers may be old
 onLeave(() => snap && state !== 'bad' ? conf : null, () => { const ops = bare(take()); return ops.length ? [{ action: 'sync', ops }] : []; });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); clearTimeout(timer); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else { left = Date.now(); gone = null; clearTimeout(timer); } });
 setInterval(() => { if (dayShown !== today()) { settleDay(); render(); sync(); } else if (evening.seen !== eveningOf()) render(); }, 15000);   // a new day, or the evening begins or ends
 
 document.querySelectorAll('[data-ic]').forEach(el => { if (el.dataset.ic) el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)); });
 $('legend').innerHTML = TYPES.map(t => `<span><i class="${t}"></i>${t}</span>`).join('');
+show(place()); { const d = (() => { try { return JSON.parse(sessionStorage.getItem(DRAFT)); } catch { return null; } })(); if (d) { $('amt').value = d.a || ''; $('what').value = d.w || ''; cat = d.cat || ''; need = d.need || ''; } }
 native(); render(); sync();
 autoUpdate();

@@ -57,11 +57,12 @@ const HILLS = '<svg class="hills" viewBox="0 0 400 40" preserveAspectRatio="none
 const FACES = ['😞', '😕', '😐', '🙂', '😄'], FIVE = [1, 2, 3, 4, 5];
 const GLASS = '<svg viewBox="0 0 24 30" aria-hidden="true"><path class="wa" d="M4.7 11h14.6l-1.5 14.3a2 2 0 0 1-2 1.7H8.2a2 2 0 0 1-2-1.7z"/><path class="gl" d="M3 3h18l-2.3 22.3A3 3 0 0 1 15.7 28H8.3a3 3 0 0 1-3-2.7z"/></svg>';
 const hours = n => String(Math.round(n * 100) / 100) + ' h', said = m => [m.lit ? some(m.lit, 'star') : 'A quiet sky', ...(m.closed > 1 ? [`${m.closed} evenings in a row`] : [])];
+/** One thing of the day to tap on or off. The habits card uses it too. */
+export const chip = (name, done, attr, tint, note = '', lock = false) => `<button class="e-chip ${tint}${done ? ' on' : ''}" ${attr} aria-pressed="${done}" ${lock ? 'disabled' : ''}><svg viewBox="-8 -8 16 16" aria-hidden="true"><path d="${STAR}"/></svg><span>${esc(name)}${note ? `<small>${note}</small>` : ''}</span></button>`;
 /** ui: { ids: rows that stay although they are answered, open: the closed card was opened again }. */
 export function card(m, ui) {
   const day = dayName(m.E), next = dayName(m.N), all = m.closed && ui.open, show = id => all || m.need.has(id) || ui.ids.has(id), { d } = m;
   if (m.closed && !ui.open) return `<button class="e-fold" data-e="open" aria-expanded="false">${sky(m, { size: .8, lines: true, r: 9 })}${HILLS}<span><b>${day} is closed</b><small>${said(m).join(', ')}</small></span></button>`;
-  const chip = (name, done, attr, tint, note = '', lock = false) => `<button class="e-chip ${tint}${done ? ' on' : ''}" ${attr} aria-pressed="${done}" ${lock ? 'disabled' : ''}><svg viewBox="-8 -8 16 16" aria-hidden="true"><path d="${STAR}"/></svg><span>${esc(name)}${note ? `<small>${note}</small>` : ''}</span></button>`;
   const chips = [...m.habits.filter(h => show(h.id)).map(h => chip(h.n, h.done, `data-e="tick" data-h="${esc(h.h)}"`, 'a', h.form ? 'sent with the form' : h.prev ? 'last night' : '', h.form)), ...(show('well') ? [chip('Ate clean', d.well, 'data-e="well"', 'b')] : [])];
   const row = (name, note, control) => `<div class="e-row" role="group" aria-label="${name}"><span>${name}<small>${note}</small></span>${control}</div>`;
   const five = (id, name, cell) => !show(id) ? '' : row(name, d[id] ? `${d[id]} of 5` : '', `<div class="e-five ${id}${d[id] ? ' set' : ''}">${FIVE.map(i => `<button class="${d[id] === i ? 'on' : ''}${i <= d[id] ? ' in' : ''}" data-e="${id}" data-v="${i}" aria-label="${name} ${i} of 5" aria-pressed="${d[id] === i}">${cell(i)}</button>`).join('')}</div>`);
