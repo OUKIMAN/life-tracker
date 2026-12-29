@@ -38,7 +38,7 @@ export function net(P) {
 }
 /** The moon on the evening of day k: 0 new, .5 full. Counted with the mean month, so it can be half a day off. */
 export const moonAge = k => { const d = parse(k); return ((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 21) - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530588853) % 1; };
-function moon(k, r) {
+export function moon(k, r) {
   const p = moonAge(k), f = (1 - Math.cos(2 * Math.PI * p)) / 2, rx = (r * Math.abs(1 - 2 * f)).toFixed(2);   // f: the part that is lit. On the right while it grows, seen from the north
   return `<g class="moon"><circle class="mg" r="${r * 1.9}"/><circle class="md" r="${r}"/><path transform="scale(${p < .5 ? 1 : -1} 1)" d="M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${rx} ${r} 0 0 ${f > .5 ? 1 : 0} 0 ${-r}z"/>${f > .8 ? `<circle class="mc" cx="${-r * .3}" cy="${-r * .25}" r="${r * .2}"/><circle class="mc" cx="${r * .3}" cy="${r * .12}" r="${r * .27}"/><circle class="mc" cx="${-r * .18}" cy="${r * .5}" r="${r * .14}"/>` : ''}</g>`;
 }

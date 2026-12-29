@@ -3,7 +3,8 @@ import { ICONS } from './icons.js';
 import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget, later, keepMoney } from './net.js';
 import { morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
 import { eveningOf, night, card, chip, spark, finish } from './evening.js';
-import { amount, mad, cells, entries, month, handy, numbers, bars, latest, fill } from './money.js';
+import { amount, mad, cells, entries, month, handy, numbers, bars, latest, fill, pic } from './money.js';
+import { light, peak, pose, drop, burst, rolled } from './scene.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -67,11 +68,17 @@ function purse(T) {
   const m = snap.money, ok = !!m?.cats; for (const id of ['add', 'last', 'bars']) $(id).hidden = !ok;
   if (!ok) { morph($('money'), `<div class="lbl"><span>Money</span></div><p>${esc(m?.why || (fault ? 'Your Money Tracker shows up here once there is a connection.' : 'Reading your Money Tracker'))}</p>`); return; }
   const list = entries(m, queue()), s = month(m, list, T);
-  morph($('money'), numbers(s, m, T)); morph($('bars'), bars(s)); fill($('money')); fill($('bars')); morph($('last'), latest(list, m, gone, T));
-  morph($('cats'), handy(m, allCats, cat).map(c => `<button type="button" data-cat="${esc(c)}" class="${c === cat ? 'on' : ''}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('') + (m.cats.length > 8 ? `<button type="button" class="more" data-more aria-expanded="${allCats}">${allCats ? 'Fewer' : 'More'}</button>` : ''));
+  morph($('money'), numbers(s, m, T)); morph($('bars'), bars(s)); fill($('money')); fill($('bars')); pose($('money')); roll(s, T); morph($('last'), latest(list, m, gone, T));
+  morph($('cats'), handy(m, allCats, cat).map(c => `<button type="button" data-cat="${esc(c)}" class="${c === cat ? 'on' : ''}" aria-pressed="${c === cat}">${pic(c)}${esc(c)}</button>`).join('') + (m.cats.length > 8 ? `<button type="button" class="more" data-more aria-expanded="${allCats}">${allCats ? 'Fewer' : 'More'}</button>` : ''));
   morph($('nw'), ['Need', 'Want'].map(n => `<button type="button" data-nw="${n}" class="${n === need ? 'on' : ''}" aria-pressed="${n === need}">${n}</button>`).join(''));
   addLabel();
 }
+/** The two big numbers slide when they change, never when the app opens. */
+let lastS = null;
+function roll(s, T) { const [a, b] = $('money').querySelectorAll('.two-n b'), was = lastS; lastS = { a: a.textContent, n: s.spent, T: T.slice(0, 7) }; if (was && was.T === lastS.T && was.a !== lastS.a) { rolled(a, s.spent > was.n); if (b) rolled(b, s.spent < was.n); } }
+const POOL = [$('money'), '.bed'], ENTRY = [$('last'), '.ent .pic'];
+/** Where the money went: the new entry, or the message when the list is out of sight below. */
+const paid = () => { const r = $('last').querySelector('.ent .pic')?.getBoundingClientRect(), bar = $('tabbar').getBoundingClientRect().top; return r && r.top >= 0 && r.bottom <= (bar > innerHeight / 2 ? bar : innerHeight) ? ENTRY : [$('toast')]; };
 function spend() {
   if (Date.now() - lastM < 600) return;
   const a = amount($('amt').value), c = cat;
@@ -79,19 +86,19 @@ function spend() {
   if (!c) { toast('Pick a category first.'); return; }
   lastM = Date.now(); if (!add({ type: 'spend', k: today(), a, c, w: $('what').value.replace(/\s+/g, ' ').trim(), n: need, m: '' })) return;
   $('amt').value = $('what').value = cat = need = ''; allCats = false; gone = null; keepDraft(); document.activeElement?.blur?.();
-  buzz(); render(); pop($('last').querySelector('.ent')); toast(`Added: ${mad(a, true)} MAD, ${c}`); sync();
+  buzz(); render(); toast(`Added: ${mad(a, true)} MAD, ${c}`); drop(POOL, paid()); pop($('last').querySelector('.ent')); sync();
 }
 function takeBack() {
   const x = entries(snap.money, queue()).at(-1); if (!x || twice()) return;
   const waiting = x.id && queue().find(o => o.id === x.id);
   if (waiting && !waiting.tried) localStorage.removeItem(slot(waiting));
   else if (!add({ type: 'unspend', k: today(), e: cells(x), ...(x.id ? { of: x.id } : { r: x.r }) })) return;
-  gone = x; buzz(); render(); sync();
+  gone = x; buzz(); render(); drop(ENTRY, POOL); sync();
 }
 function putBack() {
   const x = gone; if (!x || twice()) return;
   if (!add({ type: 'spend', k: x.k, a: x.a, c: x.c, w: x.w, n: /^(Need|Want)$/.test(x.n) ? x.n : '', m: x.m })) return;
-  gone = null; buzz(); render(); sync();
+  gone = null; buzz(); render(); drop(POOL, paid()); sync();
 }
 
 /* ---------- habits, for today ---------- */
@@ -103,7 +110,7 @@ function habits(v, T) {
 function tickHabit(h) {
   const m = night(view(), today(), glasses()), x = m.habits.find(x => x.h === h); if (!x || x.form) return;
   if (x.is === 'water' && !x.prev && m.d.wTick) add({ type: 'set', k: m.E, f: 'wTick', v: false });   // from here on the hand decides, as on the evening card
-  mark(x, !x.done); buzz(); render(); sync();
+  const on = !x.done; mark(x, on); buzz(); render(); if (on) burst([...$('habits').querySelectorAll('[data-hb]')].find(b => b.dataset.hb === h), 'svg'); sync();
 }
 
 /* ---------- Money and Gym: two screens in this page ---------- */
@@ -216,7 +223,7 @@ function render() {
   if (!conf || !snap) { $('syncT').textContent = 'Not connected'; $('sync').className = 'off'; return; }
   const v = view(), T = today(), days = byDay(v.sessions), goal = v.goal, wk = monday(T);
   const weeks = weekCounts(v.sessions), done = weeks[wk] || 0, st = streaks(v.sessions, goal, T);
-  $('testTag').hidden = !v.test;
+  document.documentElement.dataset.sky = light().sky; $('testTag').hidden = !v.test;
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('hello').textContent = greeting(new Date().getHours()) + (v.name ? ', ' + v.name : '');
   $('moti').textContent = motivation(done, goal, st.current, T);
@@ -233,6 +240,8 @@ function render() {
   put($('types'), TYPES.filter(t => had.length || !MAIN.includes(t)).map(t => `<button class="t" data-t="${t}" ${had.includes(t) ? 'disabled' : ''}>${t}</button>`).join('') + `<button class="t hw ${atHome ? 'on' : ''}" data-home="${k}" aria-pressed="${atHome}">Home workout${atHome ? ' ✓' : ''}</button>`);
   const l = read('lt.last'), canUndo = l && (l.home ? v.home.includes(l.k) : v.sessions.some(x => x[1] === l.t && Math.abs(x[2] - l.ts) < 5));
   $('undoRow').hidden = !canUndo; if (canUndo) $('undoBtn').setAttribute('aria-label', `Undo ${l.home ? 'Home workout' : l.t}, ${when(l.k)}`);
+
+  morph($('peak'), peak({ done, goal })); pose($('peak'));
 
   // last week, closed at the goal: a badge until it is put away
   const lw = addDays(wk, -7), won = (weeks[lw] || 0) >= goal && localStorage.getItem('lt.closed') !== lw; $('closed').hidden = !won;
@@ -285,6 +294,7 @@ function render() {
 
   // movement, only when something really changed
   const nowS = { done, cur: st.current, wk };
+  if (shown && shown.wk === wk && done !== shown.done) { const h = $('peak').querySelector('.hiker'); h.classList.remove('hike'); void h.getBoundingClientRect(); h.classList.add('hike'); }
   if (shown && shown.wk === wk && done > shown.done) { pop($('cnt')); if (days[T]) pop($('strip').children[dow(T)]); if (nowS.cur > shown.cur) pop($('stNow')); weekWin(wk, shown.done, done, goal, st.current); }
   shown = nowS;
   status();

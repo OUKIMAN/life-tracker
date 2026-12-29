@@ -3,6 +3,7 @@ import { api, read, write, slot, partOf, dayIntoSnap, take, settle, bare, autoUp
 import { diff, AREAS, defaultSettings, newDay, pack, unpack, changed, stamp, tap, ready, land, unsend, drop, join } from './merge.js';
 import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNow } from './ui.js';
 import { applyOps, byDay, streaks, greeting, nearDay } from './logic.js';
+import { light, band, dawn } from './scene.js';
 import { calInit, calOn, calCheck, calTick, calAwake, calWeek, calDay, lanes, laneCss, calLine, calConnect, calMenu, calStop, calEvent, calBell } from './calendar.js';
 import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights, CLEAR } from './grow.js';
 // .html redraws a card in place, changing only what differs
@@ -141,14 +142,15 @@ function celebrate(a,b){if(!a||!a.w||!b||!b.w)return;
   const hit=(+b.w.badges_done||0)>(+a.w.badges_done||0)||(+b.w.level||0)>(+a.w.level||0)||(qa&&qb&&qb.streak>qa.streak&&[7,30,90].includes(qb.streak));
   if(!hit)return;confetti();
   toast((+b.w.level||0)>(+a.w.level||0)?'Level up: '+(b.w.level_title||'Level '+b.w.level):qb&&qa&&qb.streak>qa.streak&&[7,30,90].includes(qb.streak)?qb.streak+' '+qt('many')+'. That\'s real.':'New badge unlocked')}
-function rHero(){const el=$('c-hero');if(!el)return;const now=new Date(),g=greeting(now.getHours());
+document.documentElement.dataset.sky=light().sky;
+function rHero(){const el=$('c-hero');if(!el)return;const now=new Date(),g=greeting(now.getHours());document.documentElement.dataset.sky=light().sky;
   const date=now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
-  if(!SH){el.html=`<div class="hgreet">${g}${who()}</div><div class="mut">${date}</div>${'<div class="skel" style="margin-top:14px"><i style="width:40%"></i></div>'}`;return}
+  if(!SH){el.html=`${band()}<div class="hgreet">${g}${who()}</div><div class="mut">${date}</div>${'<div class="skel" style="margin-top:14px"><i style="width:40%"></i></div>'}`;return}
   const hs=SH.habits.filter(x=>x.today&&!x.quit),hd=hs.filter(x=>x.done).length,q=SH.habits.find(x=>x.quit),w=SH.w||{},d=T(),wt=S.settings.waterTarget||8;
   const xpP=clamp((+w.xp_pct||0)/100,0,1),m=SH.money&&SH.money.w;
   const ring=(p,id,big,small)=>`<div class="hr"><div class="hring">${ringSVG(76,8,p,id)}<b>${big}</b></div><span>${small}</span></div>`;
   const line=hs.length&&hd===hs.length?'Every habit done today. Nice work.':q&&q.done?qt('hero'):hs.length?`${hs.length-hd} habit${hs.length-hd===1?'':'s'} left for today.`:'A fresh day. Start small.';
-  el.html=`<div class="herow"><div class="hleft"><div class="mut hdate">${date}</div><div class="hgreet">${g}${who()}</div><div class="hline">${line}</div></div>
+  el.html=`${band()}<div class="herow"><div class="hleft"><div class="mut hdate">${date}</div><div class="hgreet">${g}${who()}</div><div class="hline">${line}</div></div>
    <div class="hrings">${ring(hs.length?hd/hs.length:0,'hgA',`${hd}/${hs.length}`,'Habits')}${ring(d.water/wt,'hgB',`${d.water}/${wt}`,'Water')}${ring(xpP,'hgC',`L${+w.level||1}`,'XP')}${q?ring(clamp(q.streak/([7,30,90].find(x=>x>q.streak)||90),0,1),'hgD',`<span class="flame">🔥</span>${q.streak}`,esc(qt('ring'))):''}${m?ring(+m['Budget']?clamp((+m['Everyday']||0)/(+m['Budget']),0,1):0,'hgE',Math.round(((+m['Everyday']||0)/(+m['Budget']||1))*100)+'%','Budget'):''}</div></div>`}
 /* Learning: courses, books, videos, anything. The list is in the Sheet; what is still on its way is put on top of it (lApply). */
 const LST=[['in progress','Doing now'],['not started','Planned'],['want','Someday'],['completed','Finished'],['dropped','Stopped']];
@@ -224,7 +226,7 @@ const fmtDate=d=>d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',mont
 
 /* ---------- TODAY cards ---------- */
 function rDate(){const now=new Date(),g=greeting(now.getHours()),p=listProgress(P()),pd=planOff?addDays(now,1):now;
-  $('c-date').html=`<div class="row" style="gap:6px;margin-bottom:10px"><button class="pill ${planOff?'':'on'}" data-a="pday" data-v="0" aria-pressed="${!planOff}">Today</button><button class="pill ${planOff?'on':''}" data-a="pday" data-v="1" aria-pressed="${!!planOff}">Tomorrow</button></div><div class="spread" style="align-items:flex-end;flex:1"><div><div class="dayhuge"><span>${MON[pd.getMonth()].toUpperCase()}</span>${pd.getDate()}</div><div class="greet" style="margin-top:14px">${g}${who()}</div><div class="mut" style="font-size:13px">${planOff?'Planning tomorrow, ':''}${pd.toLocaleDateString('en-GB',{weekday:'long'})}</div></div><div class="ringwrap">${ringSVG(118,11,p,'gD')}<div class="in"><b>${Math.round(p*100)}%</b><i>list done</i></div></div></div>`}
+  $('c-date').dataset.sky=planOff?'dawn':light().sky;$('c-date').html=`${band(planOff?dawn():light())}<div class="over"><button class="pill ${planOff?'':'on'}" data-a="pday" data-v="0" aria-pressed="${!planOff}">Today</button><button class="pill ${planOff?'on':''}" data-a="pday" data-v="1" aria-pressed="${!!planOff}">Tomorrow</button></div><div class="spread" style="align-items:flex-end;flex:1"><div><div class="dayhuge"><span>${MON[pd.getMonth()].toUpperCase()}</span>${pd.getDate()}</div><div class="greet" style="margin-top:14px">${g}${who()}</div><div class="mut" style="font-size:13px">${planOff?'Planning tomorrow, ':''}${pd.toLocaleDateString('en-GB',{weekday:'long'})}</div></div><div class="ringwrap">${ringSVG(118,11,p,'gD')}<div class="in"><b>${Math.round(p*100)}%</b><i>list done</i></div></div></div>`}
 function rTop(){const d=P(),n=d.top.filter(x=>x.done).length;
   $('c-top').html=`<div class="lbl">Top 3 <b>${n}/3</b></div><div>${d.top.map((x,i)=>`<div class="item ${x.done?'done':''}"><input type="checkbox" class="chk" data-a="top" data-i="${i}" ${x.done?'checked':''} aria-label="Priority ${i+1} done"><input class="inline" data-a="topt" data-i="${i}" value="${esc(x.t)}" placeholder="Priority ${i+1}"></div>`).join('')}</div>`}
 function rPlan(){const d=P(),gc=calDay(pKey()),whole=gc.filter(e=>e.all);const segs=[['Morning',0,12],['Afternoon',12,17],['Evening',17,24]];const items=[...allBlocks(d).map(b=>({id:b.id,time:b.start,title:b.title})),...gc.filter(e=>!e.all).map(e=>({gc:e,time:e.s,title:e.t}))].sort((a,b)=>a.time.localeCompare(b.time));

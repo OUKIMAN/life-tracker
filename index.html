@@ -31,6 +31,7 @@
 <!--/splash-->
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="native.css">
+<link rel="stylesheet" href="scene.css">
 </head>
 <body data-view="home">
 <nav class="tabbar" id="tabbar" aria-label="Main">
@@ -58,7 +59,7 @@
     <header class="head v-home"><p id="hello"></p><p class="pct"><b id="pct"></b> of today done</p><button id="toEve" hidden>Close the day ↓</button></header>
 
     <div class="col v-home">
-      <section class="card cash" id="money" aria-label="Money this month"></section>
+      <section class="card cash scened" id="money" aria-label="Money this month"></section>
       <form class="card" id="add" autocomplete="off" hidden>
         <div class="lbl"><span data-ic="plus">Add an expense</span><span>Today</span></div>
         <label class="amt"><input id="amt" type="text" inputmode="decimal" placeholder="0" maxlength="12" aria-label="Amount in MAD" enterkeyhint="done"><span>MAD</span></label>
@@ -75,8 +76,9 @@
 
     <section class="card eve v-home" id="eve" aria-label="Evening" hidden></section>
 
-    <section class="card plan v-gym" id="today">
-      <div class="lbl"><span>Workout</span><span class="seg" id="seg"></span></div>
+    <section class="card plan scened v-gym" id="today">
+      <div class="pic-top" id="peak"></div>
+      <div class="lbl over"><span>Workout</span><span class="seg" id="seg"></span></div>
       <h1 id="sugT"></h1><p id="sugW"></p>
       <div class="pick" id="pick"></div>
       <button class="go ok" id="goBtn" disabled hidden></button>
