@@ -1,15 +1,33 @@
-// The Grow screen: every habit has a picture, and every day done adds one piece to it. Pure drawing and counting, no network.
+// The Grow screen: every habit has a picture that grows with its streak. One miss costs a life, two in a row start it again. Pure drawing and counting, no network.
 export const LOOKS = { tree: 'Tree', jar: 'Water jar', moon: 'Moon', tower: 'Tower', stars: 'Star drawing', meadow: 'Meadow', rocket: 'Rocket', mountain: 'Mountain' };
 const ORDER = ['moon', 'jar', 'tower', 'stars', 'tree', 'meadow', 'rocket', 'mountain'];
 export const lookOf = (h, chosen = {}) => LOOKS[chosen[h.opt]] ? chosen[h.opt] : ORDER[(h.slot - 1) % ORDER.length];
 
-/** The first picture takes 21 days, the next 45, then 66 each. A missed day never takes anything away. */
+/** The first picture takes 21 days, the next 45, then 66 each. */
 export const SIZES = [21, 45, 66], GYM_SIZES = [12, 24, 36];
 export function growth(total, sizes = SIZES) {
   let left = Math.max(0, total | 0), full = 0, of = sizes[0];
   while (left >= of) { left -= of; full++; of = sizes[Math.min(full, sizes.length - 1)]; }
   return { n: left, of, full, p: left / of };
 }
+
+/**
+ * The streak of a habit, by the rule of the Sheet ("Never miss twice"): a missed day keeps the number and costs a life, a second one in a row makes it zero, a day done gives the life back.
+ * log: 1 done, 0 missed, - not due. Its last day is still open, so it can only add. known: the Sheet's own number, for a streak longer than the log.
+ * n: days in a row. last: one life left. saved: the last day done came right after a miss. lost: how long the streak was that ended with the latest miss. full: pictures finished, in every streak so far.
+ */
+export function streakOf(log, known = 0) {
+  let n = 0, miss = 0, lost = 0, full = 0, saved = false, whole = true;
+  for (let i = 0; i < log.length; i++) {
+    if (log[i] === '1') { saved = miss === 1 && n > 0; n++; miss = 0; lost = 0; }
+    else if (log[i] === '0' && i < log.length - 1) { miss++; saved = false; if (miss === 2) { full += growth(n).full; lost = n; n = 0; whole = false; } else if (miss > 2) lost = 0; }
+  }
+  if (whole && log.length > 370) n = Math.max(n, known);
+  return { n, last: miss === 1 && n > 0, saved: saved && log.endsWith('1'), lost, full: full + growth(n).full };
+}
+/** What the card says while one life is left: another line every day, and not the same one on every card. */
+const LINES = ['Don\'t waste it lol.', 'You tripped, you didn\'t fall. Get up.', 'Win today and the streak is safe.', 'Boss level today. You got this.', 'Yesterday is gone. Today still counts.', 'Future you is watching. Go.', 'All that work. Protect it today.'];
+export const lifeLine = i => LINES[i % LINES.length];
 
 const rnd = (i, s = 1) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
 const f = x => Math.round(x * 10) / 10, GOLD = 2.399963;

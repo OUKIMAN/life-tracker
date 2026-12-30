@@ -5,7 +5,7 @@ import { morph, confetti, weekWin, native, pill, faultText, statusPanel, panelNo
 import { applyOps, byDay, streaks, greeting, nearDay } from './logic.js';
 import { light, band, dawn } from './scene.js';
 import { calInit, calOn, calCheck, calTick, calAwake, calWeek, calDay, lanes, laneCss, calLine, calConnect, calMenu, calStop, calEvent, calBell } from './calendar.js';
-import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, scene, finished, insights, CLEAR } from './grow.js';
+import { LOOKS, UNIT, GYM_SIZES, SIZES, lookOf, growth, streakOf, lifeLine, scene, finished, insights, CLEAR } from './grow.js';
 // .html redraws a card in place, changing only what differs
 Object.defineProperty(Element.prototype,'html',{set(h){morph(this,h)}});
 // While this page is open it sends its own changes; the quick view sends them only when no planner is open.
@@ -273,7 +273,7 @@ function q10wk(k){const m=keyOf(monday(parseKey(todayKey)));return k>=m&&k<=toda
 /** Until the Sheet answers, the copy on this device may be from an earlier day. Its ticks, meals and sessions belong to that day: today starts empty, and a tap lands on today. */
 function roll(w){const was=SH.at?keyOf(new Date(SH.at)):todayKey,gone=Math.round((parseKey(todayKey)-parseKey(was))/864e5);if(gone<1)return;
   const due=(h,k)=>{const n=(parseKey(k).getDay()+6)%7;return h.applies==='Workdays'?n<5:h.applies==='Weekends'?n>4:true};
-  for(const h of SH.habits){for(let i=gone-1;i>=0;i--){const k=keyOf(addDays(parseKey(todayKey),-i)),at=h.prev?keyOf(addDays(parseKey(k),-1)):k;h.date=at;if(h.days&&!h.days[k])h.days[k]=[at,due(h,at),false,false];if(h.log!=null)h.log+=!i&&due(h,at)?'0':'-'}
+  for(const h of SH.habits){if(h.log!=null&&h.log.endsWith('0'))h.asked=h.log.length-1;for(let i=gone-1;i>=0;i--){const k=keyOf(addDays(parseKey(todayKey),-i)),at=h.prev?keyOf(addDays(parseKey(k),-1)):k;h.date=at;if(h.days&&!h.days[k])h.days[k]=[at,due(h,at),false,false];if(h.log!=null)h.log+=!i&&due(h,at)?'0':'-'}
     h.today=due(h,todayKey);h.done=h.mine=h.risk=false}
   w.trained_today='no';w.today_session='';w.today_meals=0;w.mission_alert='';
   if(+monday(parseKey(was))!==+monday(parseKey(todayKey))){w.gym_done=w.week_xp=w.week_score=0;w.week_done='//////';if(SH.learn){SH.learn.hoursWeek=0;(SH.learn.list||SH.learn.inProgress).forEach(c=>{c.week=0})}}}
@@ -427,35 +427,47 @@ function rGoals(){const g=S.settings.goals;$('c-goals').html=`<div class="lbl">2
 function render2027(){rAreas();rHeat();rGoals()}
 
 
-/* ---------- GROW: a picture per habit, one piece per day done ---------- */
+/* ---------- GROW: a picture per habit that follows its streak, with one life to spare ---------- */
 const growTick=(h,date,on)=>{const i=h.log.length-1-Math.round((parseKey(h.date)-parseKey(date))/864e5);if(i<0||i>=h.log.length||(h.log[i]==='1')===!!on)return;h.log=h.log.slice(0,i)+(on?'1':'0')+h.log.slice(i+1);h.total=Math.max(0,h.total+(on?1:-1))};
 const lookFor=h=>lookOf(h,S.settings.look||{}),lower=s=>s.charAt(0).toLowerCase()+s.slice(1);
 /** On which days of the calendar a habit was done: true, false, or null when it was not due. */
 const habitDay=(h,k)=>{const i=h.log.length-1-Math.round((parseKey(todayKey)-parseKey(k))/864e5),c=h.log[i];return c==='1'?true:c==='0'?false:null};
 const nPieces=(look,n)=>n+' '+UNIT[look][n===1?0:1];
-function growCard(o){const g=growth(o.total,o.sizes),left=g.of-g.n;
-  return `<div class="gcard ${o.done?'fed':''} ${o.risk?'dry':''}"><button class="gpic" data-a="gopen" data-id="${o.id}" aria-label="Open ${esc(o.name)}">${scene(o.look,g,o.id,nPieces(o.look,g.n))}${g.full?`<em>🏅 ${g.full}</em>`:''}</button>
-   <div class="gname"><b>${esc(o.name)}</b>${o.action}</div><div class="track"><div class="fill" style="width:${g.p*100}%"></div></div>
-   <small class="mut">${o.done?'Fed today. ':o.risk?'Thirsty: one tick today helps. ':''}${g.n} of ${g.of} ${o.word||'days'}${left<=3?`, ${left} to go!`:''}</small></div>`}
+/** asked: a day that was open in the copy on this device and is over now. It may be ticked on another one: no life is lost until the Sheet has answered. */
+const runOf=h=>{const i=h.asked,r=streakOf(h.log[i]==='0'?h.log.slice(0,i)+'-'+h.log.slice(i+1):h.log,h.streak);return{...r,full:Math.max(r.full,growth(h.best).full)}},inRow=n=>n===1?'1 day':n+' days';
+const HEART='<svg viewBox="0 0 24 24"><path d="M12 21C5 15.500 2 12 2 8a5.500 5.500 0 0 1 10-3.200A5.500 5.500 0 0 1 22 8c0 4-3 7.500-10 13Z"/></svg>';
+/** The two lives of a streak. No streak, no lives to show. */
+const hearts=r=>r.n?`<span class="ghearts ${r.last?'one':r.saved?'safe':''}" aria-hidden="true">${HEART+HEART}</span>`:'';
+/** What a card has to say about its streak: one life left, saved, or back to zero. */
+function lifeSay(h,r){const best=Math.max(h.best,r.lost);
+  if(r.last)return['one','One life left',!h.today?'Next time decides. Be there.':h.prev?'Did it last night? Tick it and the streak is safe.':lifeLine(Math.round(parseKey(todayKey)/864e5)+h.slot)];
+  if(r.saved)return['safe','Life back!',`${inRow(r.n)} in a row. Keep going.`];
+  if(!r.n&&r.lost)return['zero','Back to zero',`${inRow(r.lost)} gone. Start again${h.today?' today':''}${best>1?` and beat your best, ${best}`:''}.`];
+  return null}
+function growCard(o){const r=o.run,g=growth(r?r.n:o.total,o.sizes),left=g.of-g.n,say=o.say,full=r?r.full:g.full;
+  return `<div class="gcard ${o.done?'fed':''} ${r&&r.last?'dry':''} ${say?'l-'+say[0]:''}"><button class="gpic" data-a="gopen" data-id="${o.id}" aria-label="Open ${esc(o.name)}">${scene(o.look,g,o.id,nPieces(o.look,g.n))}${r?hearts(r):''}${full?`<em>🏅 ${full}</em>`:''}</button>
+   <div class="gname"><b>${esc(o.name)}</b>${o.action}</div>${say?`<div class="glife ${say[0]}"><b>${say[1]}</b><span>${esc(say[2])}</span></div>`:''}<div class="track"><div class="fill" style="width:${g.p*100}%"></div></div>
+   <small class="mut">${o.done?'Fed today. ':''}${g.n} of ${g.of} ${o.word||'days in a row'}${left<=3?`, ${left} to go!`:''}</small></div>`}
 const gymTotal=()=>sessions().length;
 function rGrow(){const el=$('c-grow');if(go.at!=='grow')return;if(!SH){el.html='<div class="lbl">Your world</div><div class="skel"><i style="width:62%"></i><i></i></div>';return}
-  const hs=SH.habits.filter(h=>h.log!=null),due=hs.filter(h=>h.today),fed=due.filter(h=>h.done).length,gt=gymToday(),pieces=hs.reduce((s,h)=>s+h.total,0)+gymTotal();
-  const cards=hs.map(h=>growCard({id:h.slot,name:h.name,look:lookFor(h),total:h.total,done:h.done,risk:h.risk&&!h.done,action:h.today?`<input type="checkbox" class="chk" data-a="hab" data-g="1" data-slot="${h.slot}" data-d="${h.date}" ${h.done?'checked':''} ${h.done&&!h.mine?'disabled':''} aria-label="${esc(h.name)} done${h.prev?' last night':' today'}">`:'<span class="mut">not today</span>'}));
+  const hs=SH.habits.filter(h=>h.log!=null),due=hs.filter(h=>h.today),fed=due.filter(h=>h.done).length,gt=gymToday(),pieces=hs.reduce((s,h)=>s+h.total,0)+gymTotal(),runs=hs.map(runOf),low=hs.filter((h,i)=>runs[i].last&&h.today).length;
+  const cards=hs.map((h,i)=>growCard({id:h.slot,name:h.name,look:lookFor(h),run:runs[i],say:lifeSay(h,runs[i]),done:h.done,action:h.today?`<input type="checkbox" class="chk" data-a="hab" data-g="1" data-slot="${h.slot}" data-d="${h.date}" ${h.done?'checked':''} ${h.done&&!h.mine?'disabled':''} aria-label="${esc(h.name)} done${h.prev?' last night':' today'}">`:'<span class="mut">not today</span>'}));
   cards.push(growCard({id:'gym',name:'Gym',look:'mountain',total:gymTotal(),sizes:GYM_SIZES,word:'sessions',done:gt,action:gt?'<span class="gok">✓</span>':'<a class="btn sm" href="./#gym">Log</a>'}));
-  el.html=`<div class="lbl">Your world <b>${pieces} pieces so far</b></div><div class="mut gsay">${due.length&&fed===due.length?'Everything is fed today. Look at it grow.':'Every tick adds one piece. A missed day never takes one away.'}</div><div class="ggrid">${cards.join('')}</div>`;rYear();rTips()}
+  el.html=`<div class="lbl">Your world <b>${pieces} done in all</b></div><div class="mut gsay">${due.length&&fed===due.length?'Everything is fed today. Look at it grow.':low?`${low===1?'One streak is':low+' streaks are'} on the last life. Save ${low===1?'it':'them'} today.`:'Every day adds a piece. Miss once and you have one life left. Miss twice in a row and it starts again.'}</div><div class="ggrid">${cards.join('')}</div>`;rYear();rTips()}
 function growSheet(id){const gym=id==='gym',h=gym?null:SH&&SH.habits.find(x=>x.slot===+id);if(!gym&&!h)return;
-  const look=gym?'mountain':lookFor(h),sizes=gym?GYM_SIZES:SIZES,total=gym?gymTotal():h.total,g=growth(total,sizes),by=gym?byDay(sessions()):null,on=k=>gym?((by[k]||[]).length>0||null):habitDay(h,k);
+  const look=gym?'mountain':lookFor(h),sizes=gym?GYM_SIZES:SIZES,r=gym?null:runOf(h),say=gym?null:lifeSay(h,r),g=growth(gym?gymTotal():r.n,sizes),full=gym?g.full:r.full,by=gym?byDay(sessions()):null,on=k=>gym?((by[k]||[]).length>0||null):habitDay(h,k);
   const wk=monday(parseKey(todayKey)),from=addDays(wk,-7*19);let dots='',n30=0,d30=0;
   for(let i=0;i<140;i++){const k=keyOf(addDays(from,i)),v=k>todayKey?undefined:on(k);dots+=`<i class="${v===undefined?'off':v?'y':v===false?'n':''} ${k===todayKey?'now':''}" title="${k}"></i>`}
   for(let i=0;i<30;i++){const v=on(keyOf(addDays(parseKey(todayKey),-i)));if(v!=null&&!(i===0&&!v)){d30++;if(v)n30++}}
-  const shelf=Array.from({length:Math.min(g.full,6)},(_,i)=>finished(look,g.full-1-i,'s',sizes)).join('');
+  const shelf=Array.from({length:Math.min(full,6)},(_,i)=>finished(look,full-1-i,'s',sizes)).join('');
   const box=(b,t)=>`<div><b>${b}</b><small class="mut">${t}</small></div>`,st=gym?streaks(sessions(),+(SH.w||{}).gym_goal||3,todayKey):null;
-  openSheet(`<div class="gbigpic">${scene(look,g,'big')}</div><h3>${gym?'Gym':esc(h.name)}</h3><div class="mut" style="font-size:14px">${nPieces(look,g.n)} of ${g.of}. ${g.of-g.n} more to finish this one.</div>
-   <div class="gstats">${gym?box(st.current,'week streak')+box(st.best,'best weeks')+box(n30,'days in the last 30'):box(h.streak,'day streak')+box(Math.max(h.best,h.streak),'best streak')+box((d30?Math.round(n30/d30*100):0)+'%','last 30 days')}</div>
-   ${shelf?`<div class="lbl">Finished <b>${g.full}</b></div><div class="gshelf">${shelf}</div>`:''}<div class="lbl">Last 20 weeks</div><div class="gdots20" role="img" aria-label="${n30} days in the last 30">${dots}</div>
+  openSheet(`<div class="gbigpic">${scene(look,g,'big')}</div><h3>${gym?'Gym':esc(h.name)}</h3><div class="mut" style="font-size:14px">${nPieces(look,g.n)} of ${g.of}. ${g.of-g.n} more${gym?'':' in a row'} to finish this one.${gym?'':` Done ${h.total===1?'once':h.total+' times'} in all.`}</div>${say?`<div class="glife ${say[0]}"><b>${say[1]}</b><span>${esc(say[2])}</span></div>`:''}
+   <div class="gstats">${gym?box(st.current,'week streak')+box(st.best,'best weeks')+box(n30,'days in the last 30'):box(r.n,'day streak')+box(Math.max(h.best,r.n,r.lost),'best streak')+box((d30?Math.round(n30/d30*100):0)+'%','last 30 days')}</div>
+   ${shelf?`<div class="lbl">Finished <b>${full}</b></div><div class="gshelf">${shelf}</div>`:''}<div class="lbl">Last 20 weeks</div><div class="gdots20" role="img" aria-label="${n30} days in the last 30">${dots}</div>
    ${gym?'':`<div class="lbl">Change the picture</div><div class="glooks">${Object.keys(LOOKS).map(l=>`<button data-a="glook" data-id="${id}" data-v="${l}" class="${l===look?'on':''}" aria-pressed="${l===look}">${scene(l,{n:14,of:21,full:0,p:14/21},'l'+l)}<span>${LOOKS[l]}</span></button>`).join('')}</div>`}<button class="btn" data-close>Close</button>`)}
-/** A finished picture is worth a small party. */
-function growWin(h,on,date){if(!on||!h||h.log==null)return;const g=growth(h.total);if(g.n===0&&g.full&&h.log[h.log.length-1-Math.round((parseKey(h.date)-parseKey(date))/864e5)]==='1'){confetti();toast(LOOKS[lookFor(h)]+' finished! A new one starts tomorrow.')}}
+/** A finished picture is worth a small party, and so is a streak saved on its last life. */
+function growWin(h,on,date){if(!on||!h||h.log==null)return;const r=runOf(h),g=growth(r.n);if(h.log[h.log.length-1-Math.round((parseKey(h.date)-parseKey(date))/864e5)]!=='1')return;
+  if(g.n===0&&g.full){confetti();toast(LOOKS[lookFor(h)]+' finished! A new one starts tomorrow.')}else if(r.saved&&date===h.date){confetti();toast(`Life back! ${inRow(r.n)} in a row.`)}}
 
 /* the year in colours */
 let YM='habits';
