@@ -1,7 +1,7 @@
 import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
 import { ICONS } from './icons.js';
 import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget, later, keepMoney } from './net.js';
-import { morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
+import { fit, morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
 import { eveningOf, night, card, chip, spark, finish } from './evening.js';
 import { amount, mad, cells, entries, month, handy, numbers, bars, latest, fill, pic } from './money.js';
 import { light, peak, pose, drop, burst, rolled } from './scene.js';
@@ -122,7 +122,7 @@ document.addEventListener('click', e => { const a = e.target.closest('#tabbar [d
 
 /* ---------- the evening card ---------- */
 let eve = { e: '', ids: new Set(), open: false }, full = 0, firstWas = '', from = null;   // e: the day it is for. ids: rows that were asked, so an answer never makes the next row jump under the finger. lit: the stars that were on. from: what was tapped
-const tonight = () => night(view(), eve.e, full), uid = () => Math.random().toString(36).slice(2, 11), inText = () => /^(text|password)$/.test(document.activeElement?.type);
+const tonight = () => night(view(), eve.e, full), uid = () => Math.random().toString(36).slice(2, 11), inText = () => /^(text|password|textarea)$/.test(document.activeElement?.type);
 function evening(v) {
   const E = v.habits ? eveningOf() : '', el = $('eve'); evening.seen = eveningOf();
   if (E && el.hidden && inText()) return;             // it appears above what is being typed: not now
@@ -269,8 +269,8 @@ function render() {
   // ate clean, priorities
   const day = v.days[T] || emptyDay(), top = emptyDay().top.map((x, i) => ({ ...x, ...(day.top || [])[i] }));
   $('well').checked = day.well;
-  if (!$('topRows').children.length) $('topRows').innerHTML = top.map((_, i) => `<div class="row"><input type="checkbox" class="chk" data-i="${i}" data-f="done" aria-label="Priority ${i + 1} done"><input type="text" data-i="${i}" data-f="t" maxlength="120" placeholder="Priority ${i + 1}" aria-label="Priority ${i + 1}" enterkeyhint="done"></div>`).join('');
-  top.forEach((x, i) => { const r = $('topRows').children[i], [c, t] = r.children; r.classList.toggle('done', x.done); c.checked = x.done; if (document.activeElement !== t && t.value !== x.t) t.value = x.t; });
+  if (!$('topRows').children.length) $('topRows').innerHTML = top.map((_, i) => `<div class="row"><input type="checkbox" class="chk" data-i="${i}" data-f="done" aria-label="Priority ${i + 1} done"><span class="fit"><textarea rows="1" data-i="${i}" data-f="t" maxlength="120" placeholder="Priority ${i + 1}" aria-label="Priority ${i + 1}" enterkeyhint="done"></textarea></span></div>`).join('');
+  top.forEach((x, i) => { const r = $('topRows').children[i], c = r.querySelector('.chk'), t = r.querySelector('textarea'); r.classList.toggle('done', x.done); c.checked = x.done; if (document.activeElement !== t && t.value !== x.t) fit(t, x.t); });
   const set = top.filter(x => x.t.trim()), ok = set.filter(x => x.done).length;
   $('topN').textContent = set.length ? `${ok} of ${set.length}` : '';
   const trained = days[T] || v.home.includes(T) ? 1 : 0;   // a day without training is never held against you

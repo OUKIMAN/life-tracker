@@ -21,17 +21,31 @@ function kids(a, b) {
 }
 const OWN = ['tmin', 'bpages', 'btotal'];   // read when typing ends, so never overwritten while being typed
 function one(o, n) {
-  const tag = o.nodeName, was = o.getAttribute('value');
+  const tag = o.nodeName, area = tag === 'TEXTAREA', was = area ? o.defaultValue : o.getAttribute('value'), v = area ? n.defaultValue : n.getAttribute('value') ?? '';   // read before the text of n moves over
   for (const x of [...o.attributes]) if (!n.hasAttribute(x.name)) o.removeAttribute(x.name);
   for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value);
   kids(o, n);
   if (tag === 'SELECT') o.selectedIndex = Math.max(0, [...o.options].findIndex(x => x.hasAttribute('selected')));
-  if (tag !== 'INPUT') return;
+  if (tag !== 'INPUT' && !area) return;
   if (o.type === 'checkbox') { o.checked = n.hasAttribute('checked'); return; }
-  const v = n.getAttribute('value') ?? '', a = o.dataset.a;
+  const a = o.dataset.a;
   // fields the app follows letter by letter always show the app's value; plain form fields keep what was typed until their value really changes
   if (a ? !(OWN.includes(a) && document.activeElement === o) : v !== (was ?? '')) if (o.value !== v) o.value = v;
+  if (area && fitted(o)) o.parentNode.dataset.v = o.value;
 }
+
+/**
+ * A one-line field that grows with its text: <span class="fit" data-v="text"><textarea rows="1">text</textarea></span>.
+ * The span draws the same text unseen and takes the height it needs (native.css), so nothing is measured. Enter ends the typing, and pasted lines become one.
+ */
+const fitted = t => t.nodeName === 'TEXTAREA' && t.parentNode?.classList?.contains('fit');
+export const fit = (t, v) => { t.value = v; t.parentNode.dataset.v = v; };
+document.addEventListener('input', e => {
+  const t = e.target; if (!fitted(t)) return;
+  if (/[\r\n]/.test(t.value)) { const one = s => s.replace(/[ \t]*[\r\n]+[ \t]*/g, ' '), at = one(t.value.slice(0, t.selectionStart)).length; t.value = one(t.value); t.setSelectionRange(at, at); }
+  t.parentNode.dataset.v = t.value;
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && fitted(e.target)) { e.preventDefault(); e.target.blur(); } }, true);
 
 /** A short tick you can feel. Only Android phones offer this to web apps; iPhones do not. */
 export function buzz(p = 8) { try { navigator.vibrate?.(p); } catch {} }

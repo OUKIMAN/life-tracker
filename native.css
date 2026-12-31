@@ -45,3 +45,8 @@ html:has(dialog[open]){overflow:hidden}
 .say textarea{width:100%;box-sizing:border-box;font:13px/1.4 ui-monospace,Menlo,monospace;color:inherit;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px}
 @media(min-width:640px){.say{width:440px;margin:auto;border:1px solid rgba(255,255,255,.14);border-radius:24px}}
 @media(prefers-reduced-motion:no-preference){.say{animation:say .28s cubic-bezier(.2,.8,.2,1)}@keyframes say{from{transform:translateY(28px);opacity:0}}}
+/* A field that grows with its text (ui.js). The span's own copy of the text is never seen, only its height counts. It is a little narrower, so it never needs fewer lines than the field: iPhones add a few pixels of their own inside. */
+.fit{display:grid;flex:1;min-width:0}
+.fit::after,.fit>textarea{grid-area:1/1;box-sizing:border-box;width:100%;min-width:0;margin:0;padding:6px 0;font-family:inherit;font-size:16px;font-weight:inherit;line-height:1.4;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.fit::after{content:attr(data-v) " ";padding-right:7px;visibility:hidden;pointer-events:none}
+.fit>textarea{display:block;height:100%;min-height:0;resize:none;overflow:hidden;color:inherit}

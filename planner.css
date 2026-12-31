@@ -46,9 +46,11 @@ h1{font-size:22px;letter-spacing:-.02em;margin:0;font-weight:800}
 .item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)}
 .item:last-child{border-bottom:0}
 .item .txt{flex:1;overflow-wrap:anywhere}
-.item.done .txt,.item.done input.inline{color:var(--dim);text-decoration:line-through}
+.item.done .txt,.item.done .inline{color:var(--dim);text-decoration:line-through}
 input.inline{background:none;border:0;padding:4px 0;border-radius:0;box-shadow:none}
+textarea.inline{background:none;border:0;border-radius:0;box-shadow:none}
 input.inline:focus{box-shadow:none;border-bottom:1px solid rgba(167,139,250,.5)}
+textarea.inline:focus{box-shadow:0 1px 0 rgba(167,139,250,.5)}
 .x{width:32px;height:32px;flex:none;border-radius:9px;color:var(--dim);font-size:18px;display:grid;place-items:center}
 .x:hover{color:var(--ink);background:rgba(255,255,255,.06)}
 /* progress */
