@@ -140,6 +140,9 @@ a.btn{text-decoration:none;color:inherit}
 .num{display:flex;align-items:center;gap:6px}
 .num input{text-align:center;padding:8px}
 .num .wbtn{width:40px;height:40px;font-size:18px}
+.winbox .fit::after{padding:12px 20px 12px 14px;border:1px solid transparent}.winbox .fit>textarea{padding:12px 14px}
+.lbl .link{color:inherit;font:inherit;letter-spacing:inherit;padding:10px 0;margin:-10px 0}
+.lines span{min-width:0;overflow-wrap:anywhere}
 .lines{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .lines div{display:flex;gap:10px;font-size:14px;color:#d6d3e6;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05)}
 .lines time{color:var(--a1);font-weight:600;width:54px;flex:none;font-size:13px}

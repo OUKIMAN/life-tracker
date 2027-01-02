@@ -33,7 +33,7 @@ export function apply(doc, p) {
 
 // What an untouched planner day and untouched settings look like: anything equal to this never needs sending.
 export const AREAS = ['Mind', 'Body', 'Health', 'Money', 'Career', 'Family', 'Love', 'Growth'];
-export const defaultSettings = () => ({ habits: [], waterTarget: 8, proteinTarget: 150, focusMin: 40, book: { title: '', pages: 0, total: 300 }, areas: Object.fromEntries(AREAS.map(a => [a, 5])), goals: [], look: {}, _t: 0 });
+export const defaultSettings = () => ({ habits: [], waterTarget: 8, proteinTarget: 150, focusMin: 40, book: { title: '', pages: 0, total: 300 }, areas: Object.fromEntries(AREAS.map(a => [a, 5])), goals: [], look: {}, wins: {}, _t: 0 });
 export const newDay = () => ({ dump: '', top: [0, 1, 2].map(() => ({ t: '', done: false })), plan: [], water: 0, sleep: null, habits: {}, gym: { trained: null, type: '' }, protein: 0, meals: 0, mood: 0, energy: 0, rit: {}, minDay: false, todos: [], line: '', focusSec: 0, blocks: [], _t: 0 });
 /** What is kept on the device. A day the Sheet already has is stored once, not twice, and old ones stay in the Sheet only: a phone gives an app about 5 MB. */
 export function pack(S, from) {

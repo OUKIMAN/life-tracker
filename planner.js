@@ -375,7 +375,15 @@ let wStart=monday(new Date());const H0=6,H1=24,HP=44;
 function toNow(){const c=$('cal'),d=c.querySelector('.dcol.now');if(!d)return;const h=c.querySelector('.hours').offsetWidth;c.scrollLeft=d.offsetLeft-h-(c.clientWidth-h-d.offsetWidth)/2}
 function weekBlocks(){const out=[];for(let i=0;i<7;i++){const k=keyOf(addDays(wStart,i)),x=peek(k);allBlocks(x).forEach(b=>out.push(Object.assign({},b,{k,i})))}return out}
 function toMin(t){const[a,b]=(t||'0:0').split(':').map(Number);return a*60+(b||0)} const hm=m=>pad(Math.floor(m/60))+':'+pad(m%60);const endOf=s=>hm(Math.min(toMin(s)+60,1439)); function allBlocks(x){if(!x)return[];const out=(x.blocks||[]).slice();(x.plan||[]).forEach(p=>{const s=p.time||'09:00';out.push({id:p.id,title:p.title,start:s,end:endOf(s),color:COLORS[0]})});return out} function dropBlock(x,id){x.blocks=(x.blocks||[]).filter(z=>z.id!==id);x.plan=(x.plan||[]).filter(z=>z.id!==id)}
-function rWeek(){const end=addDays(wStart,6);$('wTitle').textContent=`${wStart.getDate()} ${MON[wStart.getMonth()]} – ${end.getDate()} ${MON[end.getMonth()]} ${end.getFullYear()}`;
+/* ---------- the win of the week ----------
+   One line a week: one thing shipped or learned. Kept with the settings, under the Monday of its week, so every week is on every device and two weeks never overwrite each other.
+   The box stands on Plan from Friday to Sunday. On Week it stands for the week shown, with the other weeks under it. */
+let winAll=false;const wins=()=>S.settings.wins||{},winOf=k=>String(wins()[k]||'');
+function winBox(k,name){const t=esc(winOf(k));return `<div class="winbox"><span class="fit" data-v="${t}"><textarea rows="1" data-a="win" data-w="${k}" maxlength="200" placeholder="One thing you shipped or learned" aria-label="${name}" enterkeyhint="done">${t}</textarea></span></div>`}
+function rWin(){const now=new Date(),here=keyOf(monday(now)),k=keyOf(wStart),name=k===here?"This week's win":'Win of that week',c=$('c-win'),old=Object.keys(wins()).filter(x=>x!==k&&winOf(x).trim()).sort().reverse();
+  c.hidden=(now.getDay()+6)%7<4;c.html=c.hidden?'':`<div class="lbl">This week's win</div>${winBox(here,"This week's win")}`;
+  $('c-wins').html=`<div class="lbl">${k>here?'Your wins':name} <b>${old.length>5?`<button class="link" data-a="winall" aria-expanded="${winAll}">${winAll?'Show fewer':'Show all '+old.length}</button>`:''}</b></div>${k>here?'':winBox(k,name)}<div class="lines">${old.length?old.slice(0,winAll?old.length:5).map(x=>{const d=addDays(parseKey(x),4);return `<div><time>${d.getDate()} ${MON[d.getMonth()]}${now-d<300*864e5?'':' '+d.getFullYear()}</time><span>${esc(winOf(x))}</span></div>`}).join(''):'<div class="empty" style="border:0">Your other weeks will show here.</div>'}</div>`}
+function rWeek(){rWin();const end=addDays(wStart,6);$('wTitle').textContent=`${wStart.getDate()} ${MON[wStart.getMonth()]} – ${end.getDate()} ${MON[end.getMonth()]} ${end.getFullYear()}`;
   $('calLine').html=calLine();const bl=weekBlocks(),hrs=[],gc=[0,1,2,3,4,5,6].map(i=>calDay(keyOf(addDays(wStart,i))));for(let h=H0;h<H1;h++)hrs.push(h);
   let html=`<div class="calin"><div class="ch"></div>`;
   for(let i=0;i<7;i++){const dd=addDays(wStart,i);html+=`<div class="ch ${keyOf(dd)===todayKey?'now':''}">${DOW[i]}<b>${dd.getDate()}</b></div>`}
@@ -510,6 +518,7 @@ document.addEventListener('input',e=>{const t=e.target,a=t.dataset.a,d=T();
 
   else if(a==='btitle'){S.settings.book.title=t.value;touchSet()}
   else if(a==='line'){d.line=t.value;touchDay()}
+  else if(a==='win'){S.settings.wins={...wins(),[t.dataset.w]:t.value};touchSet();rWin()}
   else if(a==='area'){const v=+t.value;S.settings.areas[t.dataset.k]=v;t.style.setProperty('--p',(v-1)/9*100+'%');t.nextElementSibling.textContent=v;touchSet();rAvg();rRadar()}
   else if(a==='goalname'){const g=S.settings.goals.find(z=>z.id===t.dataset.id);if(g){g.name=t.value;touchSet()}}
   else if(a==='goalpct'){const g=S.settings.goals.find(z=>z.id===t.dataset.id);if(g){g.pct=+t.value;t.style.setProperty('--p',g.pct+'%');const w=t.closest('.goal');w.querySelector('.pc').textContent=g.pct+'%';w.querySelector('.fill').style.width=g.pct+'%';touchSet()}}
@@ -533,6 +542,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-t
   else if(a==='sheetref'){if(keyBad){localStorage.removeItem('lt.conf');location.replace('./');return}if(trouble()||waits()||refused().length){savePanel();return}t.disabled=true;refreshSheet().then(()=>{t.disabled=false;toast(trouble()?faultText(trouble())+' Showing the last copy.':'Updated from your sheet')})} else if(a==='hday'){pickOf(t.dataset.w);PICK[t.dataset.w]=t.dataset.v;({hab:rHabits,quit:rLT,rit:rRituals})[t.dataset.w]()} else if(a==='gday'){GYM.day=t.dataset.v===todayKey?'':t.dataset.v;rGym();const b=document.querySelector('#c-gym [data-k="workout"]');if(b&&b.scrollIntoView)b.scrollIntoView({block:'nearest',behavior:'smooth'})} else if(a==='gtype'){GYM.type=t.dataset.v;GYM.min=GDEF[GYM.type]||45;rGym()} else if(a==='gfeel'){const n=+t.dataset.v;GYM.feel=GYM.feel===n?0:n;rGym()} else if(a==='glog'){const k=t.dataset.k;if(k==='workout'&&!GYM.type)toast('Pick Push, Pull, Legs or Cardio first.');else if(k==='workout')gLog('workout',{type:GYM.type,min:+GYM.min,feel:GYM.feel,date:GYM.day||undefined},t);else if(k==='food')gLog('food',{prot:gTotal(),meal:GYM.meal,note:gNote()},t);else if(k==='weight')gLog('weight',{kg:GYM.kg},t)} else if(a==='gq'){const i=+t.dataset.i,x=GYM.plate[i];if(x){x.q=Math.round((x.q+ +t.dataset.v)*2)/2;if(x.q<=0)GYM.plate.splice(i,1)}rGym()} else if(a==='gpm'){gLog('food',{prot:0,meal:true,note:'Protein meal',_lab:'Protein meal'},t)} else if(a==='gpick'){GYM.open=!GYM.open;rGym()} else if(a==='gundo'){if(!lastLog)return;t.disabled=true;gUndoTap();return}
 
 
+  else if(a==='winall'){winAll=!winAll;rWin()}
   else if(a==='bplus'){const b=S.settings.book;b.pages=Math.min(b.total,b.pages+ +t.dataset.v);touchSet();rRead()}
   else if(a==='rate'){const k=t.dataset.k,v=+t.dataset.v;d[k]=d[k]===v?0:v;touchDay();rCheck();rTips();if(YM===k)rYear()}
   else if(a==='gopen')growSheet(t.dataset.id)
