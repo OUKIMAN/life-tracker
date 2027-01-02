@@ -50,3 +50,10 @@ html:has(dialog[open]){overflow:hidden}
 .fit::after,.fit>textarea{grid-area:1/1;box-sizing:border-box;width:100%;min-width:0;margin:0;padding:6px 0;font-family:inherit;font-size:16px;font-weight:inherit;line-height:1.4;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 .fit::after{content:attr(data-v) " ";padding-right:7px;visibility:hidden;pointer-events:none}
 .fit>textarea{display:block;height:100%;min-height:0;resize:none;overflow:hidden;color:inherit}
+/* Hours and minutes: two boxes, each a number with its unit behind it. An empty box says what it wants. */
+.hm{display:flex;align-items:center;min-width:0;cursor:text}
+.hm input{flex:1;align-self:stretch;width:0;min-width:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;outline:0;text-align:right;font-size:16px;font-weight:inherit;color:inherit}
+.hm i{flex:1;padding-left:4px;font-style:normal;font-size:14px;color:var(--mut)}
+.hm+.hm i{flex:1.35;padding-left:3px}
+.hm input:placeholder-shown{text-align:center}.hm input:placeholder-shown+i{display:none}
+.hm:focus-within,.e-step.ask .hm:focus-within{border:1.5px solid #c4b5fd}

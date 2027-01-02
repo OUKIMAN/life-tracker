@@ -1,4 +1,4 @@
-import { TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
+import { hmOf, slept, TYPES, DOW, MONTHS, keyOf, parse, addDays, dow, monday, nice, emptyDay, byDay, weekCounts, streaks, MAIN, motivation, recap, greeting } from './logic.js';
 import { ICONS } from './icons.js';
 import { api, read, write, slot, isChange, queue, take, settle, bare, autoUpdate, withWaiting, leftovers, onLeave, Failed, asFault, refused, waitingSince, sendAgain, forget, later, keepMoney } from './net.js';
 import { fit, morph, buzz, native, weekWin, pill, statusPanel, panelNow } from './ui.js';
@@ -148,7 +148,7 @@ function eveTap(b) {
     if (water && d.water < full && to >= full && !water.done) { part('wTick', true); mark(water, true); eve.ids.add(water.id); }   // the last glass ticks the habit, and only such a tick goes away with a glass. The same as on Plan
     else if (d.water >= full && to < full && d.wTick) { part('wTick', false); if (!water?.form) mark(water, false); }
   }
-  else if (e === 'sleep') { if (d.sleep == null || +v) part('sleep', Math.min(24, Math.max(0, m.slept + +v))); }
+  else if (e === 'sleep') part('sleep', Math.min(24, Math.max(0, Math.round((m.slept + +v) * 100) / 100)));
   else if (e === 'mood' || e === 'energy') part(e, d[e] === +v ? 0 : +v);
   else if (e === 'move') { const x = m.tasks.find(x => x.id === id); firstWas = m.first; carry(x, !x.moved); if (!x.moved) planned(); }
   eve.ids.add(id || e); buzz(); render(); sync();
@@ -342,13 +342,14 @@ document.addEventListener('input', e => {
   const t = e.target, { f, e: row } = t.dataset; if (t.id === 'amt' || t.id === 'what') { addLabel(); keepDraft(); return; }   // kept on the device at every key press
   if (f === 't') add({ type: 'top', k: typedDay || today(), i: +t.dataset.i, f: 't', v: t.value });
   else if (row === 'first') { from = t; eve.ids.add(row); add({ type: 'top', k: addDays(eve.e, 1), i: 0, f: 't', v: t.value }); }
+  else if (row === 'sleep') { const v = slept(...[...$('eve').querySelectorAll('.hm input')].map(x => x.value)); if (v === undefined || v === (tonight().d.sleep ?? null)) return; from = t; eve.ids.add(row); part('sleep', v); }
   else if (row === 'line') { from = t; eve.ids.add(row); part('line', t.value); }
   else return;
   clearTimeout(typing); typing = setTimeout(() => { render(); sync(); }, 800);
 });
-const field = e => e.target.dataset?.f === 't' || /^(first|line)$/.test(e.target.dataset?.e);
+const field = e => e.target.dataset?.f === 't' || /^(first|line|sleep)$/.test(e.target.dataset?.e) && e.target.nodeName !== 'BUTTON';
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && field(e)) e.target.blur(); });
-document.addEventListener('focusout', e => { if (!field(e)) return; if (e.target.dataset.e === 'first') planned(); setTimeout(render); });
+document.addEventListener('focusout', e => { if (!field(e)) return; if (e.target.dataset.e === 'first') planned(); if (e.target.dataset.e === 'sleep') { const v = hmOf(tonight().d.sleep); $('eve').querySelectorAll('.hm input').forEach((x, i) => { x.value = v[i]; }); } setTimeout(render); });
 $('add').addEventListener('submit', e => { e.preventDefault(); spend(); });
 $('connect').addEventListener('submit', async e => {
   e.preventDefault();

@@ -17,6 +17,15 @@ export const emptyDay = () => ({ well: false, top: [0, 1, 2].map(() => ({ t: '',
 export const nearDay = o => ({ well: !!o.ateWell, top: (o.top || []).slice(0, 3).map(x => ({ t: String(x?.t || ''), done: !!x?.done })), ...(o.closed > 0 ? { closed: +o.closed } : {}),
   water: +o.water || 0, sleep: o.sleep == null || o.sleep === '' ? null : +o.sleep, mood: +o.mood || 0, energy: +o.energy || 0, line: String(o.line || ''), wTick: !!o.wTick,
   todos: (o.todos || []).filter(Boolean).map(x => ({ id: String(x.id || ''), t: String(x.t || ''), done: !!x.done })), w: o._w || [] });
+/** Sleep is kept in hours with two decimals, which is exact to the minute: 10h 54 is 10.9. hmOf: what stands in the two boxes. hrs: in words. */
+export const hmOf = v => { if (v == null) return ['', '']; const t = Math.round(v * 60); return [String(Math.floor(t / 60)), String(t % 60 || '')]; };
+export const hrs = v => { const [h, m] = hmOf(v); return h + 'h' + (m && ' ' + m.padStart(2, '0')); };
+/** The two boxes read back. "10h54", "10:54" and "7.5" in the first one count too. null: both are empty. undefined: not a time. */
+export function slept(h, m) {
+  h = String(h ?? '').trim().toLowerCase().replace(',', '.'); m = String(m ?? '').trim(); if (!h && !m) return null;
+  const all = /^(\d{1,2})\s*[h:]\s*(\d{1,2})?\s*(m|min)?$/.exec(h); if (all) { h = all[1]; m = all[2] || m; } else if (h.includes('.')) m = '';
+  return /^\d{0,2}(\.\d+)?$/.test(h) && /^\d{0,3}$/.test(m) ? Math.min(24, Math.round((+h + m / 60) * 100) / 100) : undefined;
+}
 /** Two tasks are the same one when their words are. Same rule as carry_ in the API. */
 const words = t => String(t ?? '').trim().toLowerCase().slice(0, 300);
 export const sameTask = (a, b) => !!words(a) && words(a) === words(b);

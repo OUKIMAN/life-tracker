@@ -1,6 +1,6 @@
 // The evening card. From 8 PM it shows what is still missing of the day, takes unfinished tasks along, asks for tomorrow's first one, and closes the day. Until 5 AM it still serves the evening before.
 // Rules and pictures only. What a tap does is in app.js.
-import { addDays, dow, keyOf, parse, emptyDay, sameTask } from './logic.js';
+import { hmOf, addDays, dow, keyOf, parse, emptyDay, sameTask } from './logic.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), some = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const dayName = k => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][dow(k)];
@@ -56,7 +56,7 @@ const HILLS = '<svg class="hills" viewBox="0 0 400 40" preserveAspectRatio="none
 /* ---------- the card ---------- */
 const FACES = ['😞', '😕', '😐', '🙂', '😄'], FIVE = [1, 2, 3, 4, 5];
 const GLASS = '<svg viewBox="0 0 24 30" aria-hidden="true"><path class="wa" d="M4.7 11h14.6l-1.5 14.3a2 2 0 0 1-2 1.7H8.2a2 2 0 0 1-2-1.7z"/><path class="gl" d="M3 3h18l-2.3 22.3A3 3 0 0 1 15.7 28H8.3a3 3 0 0 1-3-2.7z"/></svg>';
-const hours = n => String(Math.round(n * 100) / 100) + ' h', said = m => [m.lit ? some(m.lit, 'star') : 'A quiet sky', ...(m.closed > 1 ? [`${m.closed} evenings in a row`] : [])];
+const said = m => [m.lit ? some(m.lit, 'star') : 'A quiet sky', ...(m.closed > 1 ? [`${m.closed} evenings in a row`] : [])];
 /** One thing of the day to tap on or off. The habits card uses it too. */
 export const chip = (name, done, attr, tint, note = '', lock = false) => `<button class="e-chip ${tint}${done ? ' on' : ''}" ${attr} aria-pressed="${done}" ${lock ? 'disabled' : ''}><svg viewBox="-8 -8 16 16" aria-hidden="true"><path d="${STAR}"/></svg><span>${esc(name)}${note ? `<small>${note}</small>` : ''}</span></button>`;
 /** ui: { ids: rows that stay although they are answered, open: the closed card was opened again }. */
@@ -67,7 +67,7 @@ export function card(m, ui) {
   const row = (name, note, control) => `<div class="e-row" role="group" aria-label="${name}"><span>${name}<small>${note}</small></span>${control}</div>`;
   const five = (id, name, cell) => !show(id) ? '' : row(name, d[id] ? `${d[id]} of 5` : '', `<div class="e-five ${id}${d[id] ? ' set' : ''}">${FIVE.map(i => `<button class="${d[id] === i ? 'on' : ''}${i <= d[id] ? ' in' : ''}" data-e="${id}" data-v="${i}" aria-label="${name} ${i} of 5" aria-pressed="${d[id] === i}">${cell(i)}</button>`).join('')}</div>`);
   const rows = (show('water') ? row('Water', `${d.water} of ${m.full}`, `<div class="e-cups">${Array.from({ length: Math.max(m.full, d.water) }, (_, i) => `<button class="${i < d.water ? 'on' : ''}" data-e="water" data-v="${i + 1}" aria-label="${i ? i + 1 + ' glasses' : '1 glass'}" aria-pressed="${i < d.water}">${GLASS}</button>`).join('')}</div>`) : '') +
-    (show('sleep') ? row('Sleep', 'last night', `<div class="e-step${d.sleep == null ? ' ask' : ''}"><button data-e="sleep" data-v="-0.5" aria-label="Half an hour less">−</button><button data-e="sleep" data-v="0" aria-label="${d.sleep == null ? 'Set ' : ''}${hours(m.slept)}"><b>${hours(m.slept)}</b></button><button data-e="sleep" data-v="0.5" aria-label="Half an hour more">+</button></div>`) : '') +
+    (show('sleep') ? row('Sleep', 'last night', `<div class="e-step${d.sleep == null ? ' ask' : ''}"><button data-e="sleep" data-v="-0.5" aria-label="Half an hour less">−</button><label class="hm"><input type="text" data-e="sleep" inputmode="numeric" value="${hmOf(d.sleep)[0]}" placeholder="Hours" aria-label="Hours slept" autocomplete="off" enterkeyhint="done"><i>h</i></label><label class="hm"><input type="text" data-e="sleep" inputmode="numeric" value="${hmOf(d.sleep)[1]}" placeholder="Min" aria-label="and minutes" autocomplete="off" enterkeyhint="done"><i>min</i></label><button data-e="sleep" data-v="0.5" aria-label="Half an hour more">+</button></div>`) : '') +
     five('mood', 'Mood', i => FACES[i - 1]) + five('energy', 'Energy', i => `<i class="b${i}"></i>`);
   const line = show('line') ? `<input type="text" class="e-text e-line" data-e="line" maxlength="200" value="${esc(d.line)}" placeholder="One line about ${day}" aria-label="One line about ${day}" enterkeyhint="done" autocomplete="off">` : '';
   const list = m.tasks.filter(x => show(x.id)), seen = list.slice(0, 6);
